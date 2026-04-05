@@ -67,3 +67,7 @@
 ## 2026-04-01 - Keyboard Visibility for Hover-Based Controls
 **Learning:** UI elements that are only visible on hover (using `group-hover:opacity-100`) are inaccessible to keyboard users unless they also respond to focus. Without a focus-aware visibility trigger, keyboard users will tab into "invisible" interactive elements.
 **Action:** Always pair `group-hover:opacity-100` with `focus-within:opacity-100` on containers that hide interactive controls (like video players or overlay cards) to ensure they are visible when keyboard-focused.
+
+## 2026-04-05 - Semantic Grouping and Auto-focus for Dynamic Form Options
+**Learning:** Using `<fieldset>` and `<legend>` for grouping related inputs (like poll options) improves the semantic structure for screen readers. Additionally, implementing auto-focus for dynamically added inputs using a `useRef` to track length changes reduces interaction friction and clearly signals to the user where the new element appeared.
+**Action:** Always use semantic grouping for related form fields and implement auto-focus for newly added items in dynamic lists to improve user flow and accessibility context.
