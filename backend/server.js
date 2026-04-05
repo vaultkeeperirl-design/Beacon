@@ -748,6 +748,34 @@ function hasPathToBroadcaster(mesh, startNodeId) {
 }
 
 /**
+ * Iterates through all nodes in the mesh topology for a given stream
+ * and attempts to find new parents for those without a valid path to the broadcaster.
+ * @param {string} streamId - The ID of the stream.
+ */
+function healOrphans(streamId) {
+  if (!streamMeshTopology.has(streamId)) return;
+  const mesh = streamMeshTopology.get(streamId);
+
+  console.log(`[Mesh] Running healOrphans for stream ${streamId}...`);
+
+  for (const [socketId, node] of mesh.entries()) {
+    if (!node.isBroadcaster && (!node.parent || !hasPathToBroadcaster(mesh, socketId))) {
+      console.log(`[Mesh] Healing orphan/island node ${socketId} in stream ${streamId}`);
+
+      // If it had a parent but it was an island, detach from it
+      if (node.parent) {
+        const oldParent = mesh.get(node.parent);
+        if (oldParent) oldParent.children.delete(socketId);
+        node.parent = null;
+      }
+
+      // Try to find a new parent (skip recursive healing to prevent infinite loops)
+      addNodeToMesh(streamId, socketId, false, true);
+    }
+  }
+}
+
+/**
  * Checks if there is another authenticated broadcaster for the given streamId
  * in the same room, excluding the current socket.
  * ⚡ Performance Optimization: Uses broadcasterSessions Map for O(1) lookup.
@@ -765,7 +793,7 @@ const isAnotherBroadcasterActive = (streamId, currentSocketId) => {
   return sessions.size > 0;
 };
 
-function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
+function addNodeToMesh(streamId, socketId, isBroadcaster = false, skipHealing = false) {
   if (!streamMeshTopology.has(streamId)) {
     streamMeshTopology.set(streamId, new Map());
   }
@@ -779,9 +807,21 @@ function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
     node.isBroadcaster = isBroadcaster;
     const socket = io.sockets.sockets.get(socketId);
     if (socket?.accountName) node.accountName = socket.accountName;
+
+    // 🌉 Bridge: If promoted to broadcaster, detach from previous parent
+    if (isBroadcaster && node.parent) {
+       const oldParent = mesh.get(node.parent);
+       if (oldParent) oldParent.children.delete(socketId);
+       node.parent = null;
+    }
+
     // Only return if it already has a parent or it's the broadcaster.
     // If it exists but has no parent (orphan), we continue to find it one.
-    if (node.parent || isBroadcaster) return;
+    if (node.parent || isBroadcaster) {
+       // If newly promoted to broadcaster, trigger healing for others who might now connect to it
+       if (isBroadcaster && !skipHealing) healOrphans(streamId);
+       return;
+    }
   } else {
     const socket = io.sockets.sockets.get(socketId);
     mesh.set(socketId, {
@@ -794,6 +834,7 @@ function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
   }
 
   if (isBroadcaster) {
+    if (!skipHealing) healOrphans(streamId);
     return; // Broadcaster has no parent
   }
 
@@ -820,8 +861,11 @@ function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
         score = 10000; // Extremely high score to prefer direct connection
       } else {
         // Higher score is better: High upload speed and low latency
-        const uploadScore = (node.metrics && node.metrics.uploadMbps > 0) ? node.metrics.uploadMbps * 10 : 5;
-        const latencyPenalty = (node.metrics && node.metrics.latency > 0) ? node.metrics.latency : 100;
+        // 🌉 Bridge: Only allow nodes with positive upload bandwidth to be parents.
+        if (!node.metrics || node.metrics.uploadMbps <= 0) continue;
+
+        const uploadScore = node.metrics.uploadMbps * 10;
+        const latencyPenalty = (node.metrics.latency > 0) ? node.metrics.latency : 100;
         score = (uploadScore / latencyPenalty) * 100;
       }
 
@@ -877,9 +921,12 @@ function removeNodeFromMesh(streamId, socketId) {
     if (mesh.has(orphanId)) {
       mesh.get(orphanId).parent = null;
       // Re-add to find a new parent
-      addNodeToMesh(streamId, orphanId, false);
+      addNodeToMesh(streamId, orphanId, false, true);
     }
   }
+
+  // 🌉 Bridge: Ensure the entire mesh is healthy after node removal
+  healOrphans(streamId);
 }
 
 io.on('connection', (socket) => {
@@ -1147,9 +1194,16 @@ io.on('connection', (socket) => {
       const node = mesh.get(socket.id);
 
       if (node && node.metrics) {
+        const oldUploadMbps = node.metrics.uploadMbps || 0;
+
         // ⚡ Performance Optimization: Update properties directly to avoid re-allocating the metrics object.
         node.metrics.latency = latency;
         node.metrics.uploadMbps = uploadMbps;
+
+        // 🌉 Bridge: If this node just started contributing bandwidth, it might be a viable parent for orphans.
+        if (oldUploadMbps === 0 && uploadMbps > 0) {
+          healOrphans(streamId);
+        }
 
         // Advanced Mesh Routing: Handling "Bad" Nodes
         // If upload is terribly slow or latency is very high, forcefully evict children to keep the tree healthy
@@ -1472,5 +1526,9 @@ module.exports = {
   broadcasterSessions,
   updateBroadcasterSession,
   JWT_SECRET,
-  isAnotherBroadcasterActive
+  isAnotherBroadcasterActive,
+  streamMeshTopology,
+  addNodeToMesh,
+  healOrphans,
+  removeNodeFromMesh
 };
