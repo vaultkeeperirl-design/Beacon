@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { X, Plus, Trash2, PieChart } from 'lucide-react';
 
 export default function PollCreator({ isOpen, onClose, onStartPoll }) {
   const [question, setQuestion] = useState('');
   const [options, setOptions] = useState(['', '']);
   const [duration, setDuration] = useState(null);
+  const prevOptionsLength = useRef(options.length);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -15,6 +16,15 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
     }
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
+
+  // Auto-focus new option when added
+  useEffect(() => {
+    if (options.length > prevOptionsLength.current) {
+      const lastInput = document.getElementById(`poll-option-${options.length - 1}`);
+      lastInput?.focus();
+    }
+    prevOptionsLength.current = options.length;
+  }, [options.length]);
 
   if (!isOpen) return null;
 
@@ -95,33 +105,42 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
             />
           </div>
 
-          <div className="space-y-3">
-            <label htmlFor="poll-option-0" className="block text-sm font-semibold text-neutral-300">Options</label>
+          <fieldset className="space-y-3">
+            <legend className="sr-only">Poll Options</legend>
+            <div className="text-sm font-semibold text-neutral-300 mb-1">Options</div>
             {options.map((opt, idx) => (
-              <div key={idx} className="flex gap-2">
-                <input
-                  id={`poll-option-${idx}`}
-                  type="text"
-                  value={opt}
-                  onChange={(e) => handleOptionChange(idx, e.target.value)}
-                  className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-4 py-2 text-white focus:border-beacon-500 outline-none transition-colors"
-                  placeholder={`Option ${idx + 1}`}
-                  maxLength={50}
-                />
-                {options.length > 2 && (
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveOption(idx)}
-                    className="p-2 text-neutral-500 hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-colors"
-                    aria-label={`Remove option ${idx + 1}`}
-                    title={`Remove option ${idx + 1}`}
-                  >
-                    <Trash2 className="w-5 h-5" />
-                  </button>
-                )}
+              <div key={idx} className="space-y-1">
+                <div className="flex justify-between items-center">
+                  <label htmlFor={`poll-option-${idx}`} className="sr-only">Option {idx + 1}</label>
+                  <div className="ml-auto text-[10px] font-mono text-neutral-600">
+                    <span className={opt.length >= 45 ? 'text-beacon-500' : ''}>{opt.length}</span>/50
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    id={`poll-option-${idx}`}
+                    type="text"
+                    value={opt}
+                    onChange={(e) => handleOptionChange(idx, e.target.value)}
+                    className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-4 py-2 text-white focus:border-beacon-500 outline-none transition-colors"
+                    placeholder={`Option ${idx + 1}`}
+                    maxLength={50}
+                  />
+                  {options.length > 2 && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveOption(idx)}
+                      className="p-2 text-neutral-500 hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-colors"
+                      aria-label={`Remove option ${idx + 1}`}
+                      title={`Remove option ${idx + 1}`}
+                    >
+                      <Trash2 className="w-5 h-5" />
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
-          </div>
+          </fieldset>
 
           <button
             type="button"
