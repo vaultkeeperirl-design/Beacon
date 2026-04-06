@@ -765,7 +765,42 @@ const isAnotherBroadcasterActive = (streamId, currentSocketId) => {
   return sessions.size > 0;
 };
 
-function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
+/**
+ * Iterates through the mesh topology to identify nodes with no parent or a broken path to the broadcaster
+ * and attempts to re-parent them using addNodeToMesh.
+ * @param {string} streamId - The ID of the stream to heal.
+ */
+function healOrphans(streamId) {
+  const mesh = streamMeshTopology.get(streamId);
+  if (!mesh) return;
+
+  let healedCount = 0;
+  for (const [socketId, node] of mesh.entries()) {
+    if (node.isBroadcaster) continue;
+
+    // A node needs healing if it has no parent or if its path to the broadcaster is broken (island)
+    if (!node.parent || !hasPathToBroadcaster(mesh, socketId)) {
+      // Detach from current parent if it exists but the path is broken
+      if (node.parent) {
+        const parentNode = mesh.get(node.parent);
+        if (parentNode) {
+          parentNode.children.delete(socketId);
+        }
+        node.parent = null;
+      }
+
+      // Re-add to find a new parent, skip recursive healing to prevent loops
+      addNodeToMesh(streamId, socketId, false, true);
+      healedCount++;
+    }
+  }
+
+  if (healedCount > 0) {
+    console.log(`[Mesh] Healed ${healedCount} orphaned or islanded nodes in stream ${streamId}`);
+  }
+}
+
+function addNodeToMesh(streamId, socketId, isBroadcaster = false, skipHealing = false) {
   if (!streamMeshTopology.has(streamId)) {
     streamMeshTopology.set(streamId, new Map());
   }
@@ -776,9 +811,22 @@ function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
   // This can happen on reconnects or re-joins to the same stream
   if (mesh.has(socketId)) {
     const node = mesh.get(socketId);
+    const wasBroadcaster = node.isBroadcaster;
     node.isBroadcaster = isBroadcaster;
     const socket = io.sockets.sockets.get(socketId);
     if (socket?.accountName) node.accountName = socket.accountName;
+
+    // 🌉 Bridge: If promoting to broadcaster, detach from parent and trigger healing
+    if (isBroadcaster && !wasBroadcaster) {
+      if (node.parent) {
+        const parentNode = mesh.get(node.parent);
+        if (parentNode) parentNode.children.delete(socketId);
+        node.parent = null;
+      }
+      if (!skipHealing) healOrphans(streamId);
+      return;
+    }
+
     // Only return if it already has a parent or it's the broadcaster.
     // If it exists but has no parent (orphan), we continue to find it one.
     if (node.parent || isBroadcaster) return;
@@ -871,14 +919,16 @@ function removeNodeFromMesh(streamId, socketId) {
   // 🌉 Bridge: Clean up empty mesh maps to prevent memory leaks
   if (mesh.size === 0) {
     streamMeshTopology.delete(streamId);
-  }
-
-  for (const orphanId of orphans) {
-    if (mesh.has(orphanId)) {
-      mesh.get(orphanId).parent = null;
-      // Re-add to find a new parent
-      addNodeToMesh(streamId, orphanId, false);
+  } else {
+    // 🌉 Bridge: Explicitly trigger healOrphans after handling direct orphans to resolve any created islands.
+    for (const orphanId of orphans) {
+      if (mesh.has(orphanId)) {
+        mesh.get(orphanId).parent = null;
+        // Re-add to find a new parent, skip recursive healing during the loop
+        addNodeToMesh(streamId, orphanId, false, true);
+      }
     }
+    healOrphans(streamId);
   }
 }
 
@@ -1114,6 +1164,20 @@ io.on('connection', (socket) => {
   // --- Metrics Reporting ---
   socket.on('metrics-report', ({ streamId, latency, uploadMbps }) => {
     if (!streamId || socket.currentRoom !== streamId) return;
+
+    const mesh = streamMeshTopology.get(streamId);
+    if (mesh && mesh.has(socket.id)) {
+      const node = mesh.get(socket.id);
+      const oldUpload = node.metrics ? node.metrics.uploadMbps : 0;
+      const newUpload = Number(uploadMbps) || 0;
+
+      // 🌉 Bridge: If a node recently gained upload capacity, trigger healOrphans
+      // to let waiting orphans connect to this new potential parent.
+      if (oldUpload === 0 && newUpload > 0) {
+        console.log(`[Mesh] Node ${socket.id} in stream ${streamId} now has upload capacity (${newUpload}Mbps). Triggering heal...`);
+        healOrphans(streamId);
+      }
+    }
 
     // Rate limiting: 1 report per 1000ms to prevent infinite credit exploits
     const now = Date.now();
