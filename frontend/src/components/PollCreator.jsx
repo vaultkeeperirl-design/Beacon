@@ -1,10 +1,19 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { X, Plus, Trash2, PieChart } from 'lucide-react';
 
 export default function PollCreator({ isOpen, onClose, onStartPoll }) {
   const [question, setQuestion] = useState('');
   const [options, setOptions] = useState(['', '']);
   const [duration, setDuration] = useState(null);
+  const prevOptionsLength = useRef(options.length);
+  const lastOptionRef = useRef(null);
+
+  useEffect(() => {
+    if (options.length > prevOptionsLength.current) {
+      lastOptionRef.current?.focus();
+    }
+    prevOptionsLength.current = options.length;
+  }, [options.length]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -88,26 +97,32 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
               type="text"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-4 py-2.5 text-white focus:border-beacon-500 outline-none transition-colors"
+              className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-4 py-2.5 text-white focus:border-beacon-500 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-beacon-500 focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-900"
               placeholder="Ask your community something..."
               maxLength={100}
               autoFocus
             />
           </div>
 
-          <div className="space-y-3">
-            <label htmlFor="poll-option-0" className="block text-sm font-semibold text-neutral-300">Options</label>
+          <fieldset className="space-y-3">
+            <legend className="sr-only">Poll Options</legend>
+            <div className="block text-sm font-semibold text-neutral-300" aria-hidden="true">Options</div>
             {options.map((opt, idx) => (
-              <div key={idx} className="flex gap-2">
+              <div key={idx} className="flex gap-2 relative group/opt">
                 <input
+                  ref={idx === options.length - 1 ? lastOptionRef : null}
                   id={`poll-option-${idx}`}
                   type="text"
                   value={opt}
                   onChange={(e) => handleOptionChange(idx, e.target.value)}
-                  className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-4 py-2 text-white focus:border-beacon-500 outline-none transition-colors"
+                  className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-4 py-2 text-white focus:border-beacon-500 outline-none transition-colors pr-12 focus-visible:ring-2 focus-visible:ring-beacon-500 focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-900"
                   placeholder={`Option ${idx + 1}`}
+                  aria-label={`Poll Option ${idx + 1}`}
                   maxLength={50}
                 />
+                <span className={`absolute ${options.length > 2 ? 'right-12' : 'right-4'} top-1/2 -translate-y-1/2 text-[10px] font-mono transition-opacity pointer-events-none ${opt.length > 0 ? 'opacity-100' : 'opacity-0 group-focus-within/opt:opacity-100'} ${opt.length >= 45 ? 'text-beacon-500' : 'text-neutral-500'}`}>
+                  {opt.length}/50
+                </span>
                 {options.length > 2 && (
                   <button
                     type="button"
@@ -121,7 +136,7 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
                 )}
               </div>
             ))}
-          </div>
+          </fieldset>
 
           <button
             type="button"
@@ -151,7 +166,7 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
                   type="button"
                   onClick={() => setDuration(d.value)}
                   aria-pressed={duration === d.value}
-                  className={`px-3 py-2 rounded-lg text-xs font-bold transition-all border ${
+                  className={`px-3 py-2 rounded-lg text-xs font-bold transition-all border outline-none focus-visible:ring-2 focus-visible:ring-beacon-500 focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-900 ${
                     duration === d.value
                       ? 'bg-beacon-600 text-white border-beacon-500 shadow-lg shadow-beacon-600/20'
                       : 'bg-neutral-800 text-neutral-400 border-neutral-700 hover:bg-neutral-700 hover:text-white'
