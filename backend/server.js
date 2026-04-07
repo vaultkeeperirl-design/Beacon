@@ -765,7 +765,39 @@ const isAnotherBroadcasterActive = (streamId, currentSocketId) => {
   return sessions.size > 0;
 };
 
-function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
+/**
+ * Heals the mesh topology for a given stream by re-parenting orphaned nodes
+ * or nodes that have lost their path to the broadcaster (islands).
+ * @param {string} streamId - The ID of the stream.
+ */
+function healOrphans(streamId) {
+  if (!streamMeshTopology.has(streamId)) return;
+  const mesh = streamMeshTopology.get(streamId);
+
+  const orphans = [];
+  for (const [nodeId, node] of mesh.entries()) {
+    if (node.isBroadcaster) continue;
+
+    // If the node has no parent, or its parent doesn't exist, or it has no path to the broadcaster
+    if (!node.parent || !mesh.has(node.parent) || !hasPathToBroadcaster(mesh, nodeId)) {
+      orphans.push(nodeId);
+    }
+  }
+
+  for (const orphanId of orphans) {
+    const node = mesh.get(orphanId);
+    // Detach from current invalid parent if any
+    if (node.parent && mesh.has(node.parent)) {
+      mesh.get(node.parent).children.delete(orphanId);
+    }
+    node.parent = null;
+
+    // Attempt to re-parent with recursive healing disabled to avoid infinite recursion
+    addNodeToMesh(streamId, orphanId, false, true);
+  }
+}
+
+function addNodeToMesh(streamId, socketId, isBroadcaster = false, skipHealing = false) {
   if (!streamMeshTopology.has(streamId)) {
     streamMeshTopology.set(streamId, new Map());
   }
@@ -776,6 +808,18 @@ function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
   // This can happen on reconnects or re-joins to the same stream
   if (mesh.has(socketId)) {
     const node = mesh.get(socketId);
+
+    // If promoting a viewer to a broadcaster, ensure they detach from their previous parent
+    if (isBroadcaster && !node.isBroadcaster) {
+      if (node.parent) {
+        const parentNode = mesh.get(node.parent);
+        if (parentNode) parentNode.children.delete(socketId);
+        node.parent = null;
+      }
+      node.isBroadcaster = true;
+      if (!skipHealing) healOrphans(streamId);
+    }
+
     node.isBroadcaster = isBroadcaster;
     const socket = io.sockets.sockets.get(socketId);
     if (socket?.accountName) node.accountName = socket.accountName;
@@ -880,6 +924,9 @@ function removeNodeFromMesh(streamId, socketId) {
       addNodeToMesh(streamId, orphanId, false);
     }
   }
+
+  // Finally, heal any island nodes or newly orphaned nodes
+  healOrphans(streamId);
 }
 
 io.on('connection', (socket) => {
@@ -1147,9 +1194,17 @@ io.on('connection', (socket) => {
       const node = mesh.get(socket.id);
 
       if (node && node.metrics) {
+        const previousUploadMbps = node.metrics.uploadMbps;
+
         // ⚡ Performance Optimization: Update properties directly to avoid re-allocating the metrics object.
         node.metrics.latency = latency;
         node.metrics.uploadMbps = uploadMbps;
+
+        // 🌉 Bridge: If this node just started contributing bandwidth,
+        // trigger a heal to utilize the newly available capacity.
+        if (previousUploadMbps === 0 && uploadMbps > 0) {
+          healOrphans(streamId);
+        }
 
         // Advanced Mesh Routing: Handling "Bad" Nodes
         // If upload is terribly slow or latency is very high, forcefully evict children to keep the tree healthy
@@ -1470,6 +1525,10 @@ module.exports = {
   activeStreams,
   streamSquads,
   broadcasterSessions,
+  streamMeshTopology,
+  addNodeToMesh,
+  healOrphans,
+  removeNodeFromMesh,
   updateBroadcasterSession,
   JWT_SECRET,
   isAnotherBroadcasterActive
