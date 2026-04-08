@@ -1,10 +1,22 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { X, Plus, Trash2, PieChart } from 'lucide-react';
 
 export default function PollCreator({ isOpen, onClose, onStartPoll }) {
   const [question, setQuestion] = useState('');
   const [options, setOptions] = useState(['', '']);
   const [duration, setDuration] = useState(null);
+  const prevOptionsLengthRef = useRef(options.length);
+  const optionsContainerRef = useRef(null);
+
+  useEffect(() => {
+    if (options.length > prevOptionsLengthRef.current) {
+      const inputs = optionsContainerRef.current?.querySelectorAll('input');
+      if (inputs && inputs.length > 0) {
+        inputs[inputs.length - 1].focus();
+      }
+    }
+    prevOptionsLengthRef.current = options.length;
+  }, [options.length]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -95,33 +107,45 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
             />
           </div>
 
-          <div className="space-y-3">
-            <label htmlFor="poll-option-0" className="block text-sm font-semibold text-neutral-300">Options</label>
+          <fieldset className="space-y-3" ref={optionsContainerRef}>
+            <legend className="sr-only">Poll Options</legend>
+            <div className="flex justify-between items-center mb-1">
+              <label className="block text-sm font-semibold text-neutral-300">Options</label>
+            </div>
             {options.map((opt, idx) => (
-              <div key={idx} className="flex gap-2">
-                <input
-                  id={`poll-option-${idx}`}
-                  type="text"
-                  value={opt}
-                  onChange={(e) => handleOptionChange(idx, e.target.value)}
-                  className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-4 py-2 text-white focus:border-beacon-500 outline-none transition-colors"
-                  placeholder={`Option ${idx + 1}`}
-                  maxLength={50}
-                />
-                {options.length > 2 && (
+              <div key={idx} className="space-y-1.5">
+                <div className="flex justify-between items-center px-1">
+                  <label htmlFor={`poll-option-${idx}`} className="text-[10px] text-neutral-500 font-medium uppercase cursor-pointer hover:text-neutral-400 transition-colors">Option {idx + 1}</label>
+                  <span className={`text-[10px] font-mono ${opt.length >= 45 ? 'text-beacon-500' : 'text-neutral-500'}`}>
+                    {opt.length}/50
+                  </span>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    id={`poll-option-${idx}`}
+                    type="text"
+                    value={opt}
+                    onChange={(e) => handleOptionChange(idx, e.target.value)}
+                    className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-4 py-2 text-white focus:border-beacon-500 outline-none transition-colors"
+                    placeholder={`Option ${idx + 1}`}
+                    maxLength={50}
+                    aria-label={`Poll Option ${idx + 1}`}
+                  />
+                  {options.length > 2 && (
                   <button
                     type="button"
                     onClick={() => handleRemoveOption(idx)}
                     className="p-2 text-neutral-500 hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-colors"
-                    aria-label={`Remove option ${idx + 1}`}
+                    aria-label={`Remove option ${idx + 1}: ${opt || 'Empty'}`}
                     title={`Remove option ${idx + 1}`}
                   >
                     <Trash2 className="w-5 h-5" />
                   </button>
                 )}
               </div>
+            </div>
             ))}
-          </div>
+          </fieldset>
 
           <button
             type="button"
