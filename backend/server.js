@@ -748,6 +748,34 @@ function hasPathToBroadcaster(mesh, startNodeId) {
 }
 
 /**
+ * Iterates through the mesh topology for a stream to identify and re-parent
+ * orphaned nodes or "islands" that have no valid path to the broadcaster.
+ * @param {string} streamId - The ID of the stream to heal.
+ */
+function healOrphans(streamId) {
+  const mesh = streamMeshTopology.get(streamId);
+  if (!mesh) return;
+
+  const entries = Array.from(mesh.entries());
+  for (const [socketId, node] of entries) {
+    // Broadcaster is the root, ignore
+    if (node.isBroadcaster) continue;
+
+    // Check if node is truly connected to the root
+    if (!node.parent || !hasPathToBroadcaster(mesh, socketId)) {
+      if (node.parent) {
+        const parentNode = mesh.get(node.parent);
+        if (parentNode) parentNode.children.delete(socketId);
+        node.parent = null;
+      }
+
+      // We pass skipHealing=true to avoid infinite recursion
+      addNodeToMesh(streamId, socketId, false, true);
+    }
+  }
+}
+
+/**
  * Checks if there is another authenticated broadcaster for the given streamId
  * in the same room, excluding the current socket.
  * ⚡ Performance Optimization: Uses broadcasterSessions Map for O(1) lookup.
@@ -765,20 +793,33 @@ const isAnotherBroadcasterActive = (streamId, currentSocketId) => {
   return sessions.size > 0;
 };
 
-function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
+function addNodeToMesh(streamId, socketId, isBroadcaster = false, skipHealing = false) {
   if (!streamMeshTopology.has(streamId)) {
     streamMeshTopology.set(streamId, new Map());
   }
 
   const mesh = streamMeshTopology.get(streamId);
+  let wasBroadcaster = false;
 
   // If node already exists, don't reset its state (children/parent)
   // This can happen on reconnects or re-joins to the same stream
   if (mesh.has(socketId)) {
     const node = mesh.get(socketId);
+    wasBroadcaster = node.isBroadcaster;
     node.isBroadcaster = isBroadcaster;
     const socket = io.sockets.sockets.get(socketId);
     if (socket?.accountName) node.accountName = socket.accountName;
+
+    // Promotion logic: if a viewer becomes a broadcaster, detach it from its parent
+    if (isBroadcaster && !wasBroadcaster) {
+      if (node.parent) {
+        const parentNode = mesh.get(node.parent);
+        if (parentNode) parentNode.children.delete(socketId);
+        node.parent = null;
+      }
+      if (!skipHealing) healOrphans(streamId);
+    }
+
     // Only return if it already has a parent or it's the broadcaster.
     // If it exists but has no parent (orphan), we continue to find it one.
     if (node.parent || isBroadcaster) return;
@@ -807,10 +848,15 @@ function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
 
   for (const [id, node] of mesh.entries()) {
     if (id !== socketId && node.children.size < MAX_CHILDREN_PER_NODE) {
+      // 🌉 Bridge: Only allow nodes with positive upload capacity to be parents.
+      // This ensures the P2P tree actually relays data. Broadcaster is always allowed.
+      if (!node.isBroadcaster && (!node.metrics || Number(node.metrics.uploadMbps) <= 0)) {
+        continue;
+      }
+
       // 🌉 Bridge: Ensure potential parent has a valid path to the broadcaster.
       // This prevents cycles and ensures the tree is always connected to the root.
       if (!node.isBroadcaster && !hasPathToBroadcaster(mesh, id)) {
-        console.log(`[Mesh] Skipping potential parent ${id} for ${socketId} - no path to broadcaster`);
         continue;
       }
 
@@ -820,8 +866,8 @@ function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
         score = 10000; // Extremely high score to prefer direct connection
       } else {
         // Higher score is better: High upload speed and low latency
-        const uploadScore = (node.metrics && node.metrics.uploadMbps > 0) ? node.metrics.uploadMbps * 10 : 5;
-        const latencyPenalty = (node.metrics && node.metrics.latency > 0) ? node.metrics.latency : 100;
+        const uploadScore = (node.metrics && Number(node.metrics.uploadMbps) > 0) ? Number(node.metrics.uploadMbps) * 10 : 5;
+        const latencyPenalty = (node.metrics && Number(node.metrics.latency) > 0) ? Number(node.metrics.latency) : 100;
         score = (uploadScore / latencyPenalty) * 100;
       }
 
@@ -877,9 +923,12 @@ function removeNodeFromMesh(streamId, socketId) {
     if (mesh.has(orphanId)) {
       mesh.get(orphanId).parent = null;
       // Re-add to find a new parent
-      addNodeToMesh(streamId, orphanId, false);
+      addNodeToMesh(streamId, orphanId, false, true);
     }
   }
+
+  // After re-parenting direct orphans, run a full healing pass to optimize islands
+  healOrphans(streamId);
 }
 
 io.on('connection', (socket) => {
@@ -1147,9 +1196,17 @@ io.on('connection', (socket) => {
       const node = mesh.get(socket.id);
 
       if (node && node.metrics) {
+        const prevUpload = node.metrics.uploadMbps;
+
         // ⚡ Performance Optimization: Update properties directly to avoid re-allocating the metrics object.
         node.metrics.latency = latency;
         node.metrics.uploadMbps = uploadMbps;
+
+        // 🌉 Bridge: Trigger healing if a node goes from 0 to positive upload capacity.
+        // This allows orphans to latch onto this newly capable potential parent.
+        if (prevUpload === 0 && uploadMbps > 0) {
+           healOrphans(streamId);
+        }
 
         // Advanced Mesh Routing: Handling "Bad" Nodes
         // If upload is terribly slow or latency is very high, forcefully evict children to keep the tree healthy
@@ -1464,6 +1521,12 @@ if (require.main === module) {
   });
 }
 
+/**
+ * Forces a manual healing pass for a stream. Used primarily for testing.
+ * @param {string} streamId - The ID of the stream.
+ */
+const forceHeal = (streamId) => healOrphans(streamId);
+
 module.exports = {
   server,
   io,
@@ -1472,5 +1535,10 @@ module.exports = {
   broadcasterSessions,
   updateBroadcasterSession,
   JWT_SECRET,
-  isAnotherBroadcasterActive
+  isAnotherBroadcasterActive,
+  streamMeshTopology,
+  addNodeToMesh,
+  healOrphans,
+  removeNodeFromMesh,
+  forceHeal
 };
