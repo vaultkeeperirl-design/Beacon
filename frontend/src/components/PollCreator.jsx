@@ -1,10 +1,19 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { X, Plus, Trash2, PieChart } from 'lucide-react';
 
 export default function PollCreator({ isOpen, onClose, onStartPoll }) {
   const [question, setQuestion] = useState('');
   const [options, setOptions] = useState(['', '']);
   const [duration, setDuration] = useState(null);
+  const prevOptionsLengthRef = useRef(options.length);
+
+  useEffect(() => {
+    if (options.length > prevOptionsLengthRef.current) {
+      const lastInput = document.getElementById(`poll-option-${options.length - 1}`);
+      lastInput?.focus();
+    }
+    prevOptionsLengthRef.current = options.length;
+  }, [options.length]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -127,6 +136,7 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
             type="button"
             onClick={handleAddOption}
             disabled={options.length >= 4}
+            aria-label={options.length < 4 ? 'Add an option to the poll' : 'Maximum number of options reached'}
             className={`text-sm font-medium flex items-center gap-1 transition-colors ${
               options.length < 4
                 ? 'text-beacon-400 hover:text-beacon-300'
@@ -141,16 +151,17 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
             <label className="block text-sm font-semibold text-neutral-300">Duration</label>
             <div className="grid grid-cols-4 gap-2">
               {[
-                { label: 'None', value: null },
-                { label: '1m', value: 60 },
-                { label: '2m', value: 120 },
-                { label: '5m', value: 300 }
+                { label: 'None', value: null, aria: 'No duration' },
+                { label: '1m', value: 60, aria: '1 minute duration' },
+                { label: '2m', value: 120, aria: '2 minutes duration' },
+                { label: '5m', value: 300, aria: '5 minutes duration' }
               ].map((d) => (
                 <button
                   key={d.label}
                   type="button"
                   onClick={() => setDuration(d.value)}
                   aria-pressed={duration === d.value}
+                  aria-label={d.aria}
                   className={`px-3 py-2 rounded-lg text-xs font-bold transition-all border ${
                     duration === d.value
                       ? 'bg-beacon-600 text-white border-beacon-500 shadow-lg shadow-beacon-600/20'
