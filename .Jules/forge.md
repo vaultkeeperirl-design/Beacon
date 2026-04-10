@@ -9,3 +9,9 @@
 **Learning:** Raid functionality in a streaming platform requires cross-room synchronization. Validating target stream existence in the `activeStreams` Map prevents "dead-end" raids. Calculating viewer counts via `io.sockets.adapter.rooms.get(streamId)?.size` allows for meaningful system announcements in the target stream's chat, enhancing the social connectivity of the platform.
 
 **Action:** Always validate target room state and notify the recipient when implementing features that move or redirect users between rooms or streams.
+
+## 2025-05-18 - Subtree Re-integration & Mesh Healing
+
+**Learning:** When a node in a P2P tree becomes "bad" (low bandwidth/high latency) or when a viewer is promoted to a broadcaster, simply healing immediate children is insufficient. Implementing a full mesh traversal to identify "islanded" nodes (nodes with a parent but no path to the root) allows for a robust `healOrphans` mechanism that can re-integrate entire subtrees, ensuring maximum connectivity even during significant topology shifts.
+
+**Action:** Use a global `healOrphans` utility that identifies and re-parents all nodes lacking a path to the root whenever the tree structure is compromised or fundamentally changed.
