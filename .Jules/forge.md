@@ -9,3 +9,9 @@
 **Learning:** Raid functionality in a streaming platform requires cross-room synchronization. Validating target stream existence in the `activeStreams` Map prevents "dead-end" raids. Calculating viewer counts via `io.sockets.adapter.rooms.get(streamId)?.size` allows for meaningful system announcements in the target stream's chat, enhancing the social connectivity of the platform.
 
 **Action:** Always validate target room state and notify the recipient when implementing features that move or redirect users between rooms or streams.
+
+## 2024-06-01 - Sandbox Native Module Constraint
+
+**Learning:** In this sandbox environment, native modules like `better-sqlite3` may fail to load due to missing or incompatible pre-built binaries. Manual compilation using `node-gyp rebuild` within the package's `node_modules` directory is required to resolve `MODULE_NOT_FOUND` or "Could not locate the bindings file" errors.
+
+**Action:** If native modules fail, install `node-gyp` globally and run `node-gyp rebuild` in the specific dependency's directory.
