@@ -16,6 +16,16 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
+  // 🎨 Palette: Automatically focus the newly added option input to reduce friction.
+  useEffect(() => {
+    if (options.length > 2) {
+      const lastIdx = options.length - 1;
+      setTimeout(() => {
+        document.getElementById(`poll-option-${lastIdx}`)?.focus();
+      }, 0);
+    }
+  }, [options.length]);
+
   if (!isOpen) return null;
 
   const handleAddOption = () => {
@@ -107,6 +117,7 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
                   className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-4 py-2 text-white focus:border-beacon-500 outline-none transition-colors"
                   placeholder={`Option ${idx + 1}`}
                   maxLength={50}
+                  aria-label={`Option ${idx + 1}`}
                 />
                 {options.length > 2 && (
                   <button
@@ -127,7 +138,7 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
             type="button"
             onClick={handleAddOption}
             disabled={options.length >= 4}
-            className={`text-sm font-medium flex items-center gap-1 transition-colors ${
+            className={`text-sm font-medium flex items-center gap-1 transition-colors focus-visible:ring-1 focus-visible:ring-beacon-500 rounded px-1 outline-none ${
               options.length < 4
                 ? 'text-beacon-400 hover:text-beacon-300'
                 : 'text-neutral-600 cursor-not-allowed'
@@ -151,7 +162,7 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
                   type="button"
                   onClick={() => setDuration(d.value)}
                   aria-pressed={duration === d.value}
-                  className={`px-3 py-2 rounded-lg text-xs font-bold transition-all border ${
+                  className={`px-3 py-2 rounded-lg text-xs font-bold transition-all border focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-beacon-500 outline-none ${
                     duration === d.value
                       ? 'bg-beacon-600 text-white border-beacon-500 shadow-lg shadow-beacon-600/20'
                       : 'bg-neutral-800 text-neutral-400 border-neutral-700 hover:bg-neutral-700 hover:text-white'

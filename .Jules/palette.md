@@ -67,3 +67,7 @@
 ## 2026-04-01 - Keyboard Visibility for Hover-Based Controls
 **Learning:** UI elements that are only visible on hover (using `group-hover:opacity-100`) are inaccessible to keyboard users unless they also respond to focus. Without a focus-aware visibility trigger, keyboard users will tab into "invisible" interactive elements.
 **Action:** Always pair `group-hover:opacity-100` with `focus-within:opacity-100` on containers that hide interactive controls (like video players or overlay cards) to ensure they are visible when keyboard-focused.
+
+## 2026-04-05 - Focus Management for Dynamic Form Fields
+**Learning:** When users dynamically add new input fields to a form (like poll options), they expect to continue typing immediately. Failing to move focus to the new field creates a "click trap" and interrupts the user's flow. Using `useEffect` to trigger focus on the newly rendered element's ID ensures a seamless keyboard-driven experience.
+**Action:** Always implement automatic focus management when extending lists of input fields to maintain high interaction velocity and reduce user friction.
