@@ -20,7 +20,12 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
 
   const handleAddOption = () => {
     if (options.length < 4) {
+      const newIdx = options.length;
       setOptions([...options, '']);
+      // Auto-focus the new option
+      setTimeout(() => {
+        document.getElementById(`poll-option-${newIdx}`)?.focus();
+      }, 0);
     }
   };
 
@@ -95,33 +100,42 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
             />
           </div>
 
-          <div className="space-y-3">
-            <label htmlFor="poll-option-0" className="block text-sm font-semibold text-neutral-300">Options</label>
+          <fieldset className="space-y-3">
+            <legend className="sr-only">Poll Options</legend>
+            <div className="text-sm font-semibold text-neutral-300 mb-2">Options</div>
             {options.map((opt, idx) => (
-              <div key={idx} className="flex gap-2">
-                <input
-                  id={`poll-option-${idx}`}
-                  type="text"
-                  value={opt}
-                  onChange={(e) => handleOptionChange(idx, e.target.value)}
-                  className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-4 py-2 text-white focus:border-beacon-500 outline-none transition-colors"
-                  placeholder={`Option ${idx + 1}`}
-                  maxLength={50}
-                />
-                {options.length > 2 && (
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveOption(idx)}
-                    className="p-2 text-neutral-500 hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-colors"
-                    aria-label={`Remove option ${idx + 1}`}
-                    title={`Remove option ${idx + 1}`}
-                  >
-                    <Trash2 className="w-5 h-5" />
-                  </button>
-                )}
+              <div key={idx} className="space-y-1">
+                <div className="flex gap-2">
+                  <input
+                    id={`poll-option-${idx}`}
+                    type="text"
+                    value={opt}
+                    onChange={(e) => handleOptionChange(idx, e.target.value)}
+                    className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-4 py-2 text-white focus:border-beacon-500 outline-none transition-colors"
+                    placeholder={`Option ${idx + 1}`}
+                    maxLength={50}
+                    aria-label={`Poll Option ${idx + 1}`}
+                  />
+                  {options.length > 2 && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveOption(idx)}
+                      className="p-2 text-neutral-500 hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-colors focus-visible:ring-2 focus-visible:ring-red-500 outline-none"
+                      aria-label={`Remove option ${idx + 1}`}
+                      title={`Remove option ${idx + 1}`}
+                    >
+                      <Trash2 className="w-5 h-5" />
+                    </button>
+                  )}
+                </div>
+                <div className="flex justify-end pr-2">
+                  <span className={`text-[9px] font-mono ${opt.length >= 45 ? 'text-beacon-500' : 'text-neutral-600'}`}>
+                    {opt.length}/50
+                  </span>
+                </div>
               </div>
             ))}
-          </div>
+          </fieldset>
 
           <button
             type="button"
@@ -151,7 +165,7 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
                   type="button"
                   onClick={() => setDuration(d.value)}
                   aria-pressed={duration === d.value}
-                  className={`px-3 py-2 rounded-lg text-xs font-bold transition-all border ${
+                  className={`px-3 py-2 rounded-lg text-xs font-bold transition-all border focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-beacon-500 focus-visible:ring-offset-neutral-900 outline-none ${
                     duration === d.value
                       ? 'bg-beacon-600 text-white border-beacon-500 shadow-lg shadow-beacon-600/20'
                       : 'bg-neutral-800 text-neutral-400 border-neutral-700 hover:bg-neutral-700 hover:text-white'
@@ -174,7 +188,7 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
             <button
               type="submit"
               disabled={!question.trim() || options.filter(o => o.trim()).length < 2}
-              className="px-6 py-2 bg-beacon-600 hover:bg-beacon-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-lg transition-all shadow-lg shadow-beacon-600/20"
+              className="px-6 py-2 bg-beacon-600 hover:bg-beacon-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-lg transition-all shadow-lg shadow-beacon-600/20 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-beacon-500 focus-visible:ring-offset-neutral-900 outline-none"
             >
               Start Poll
             </button>
