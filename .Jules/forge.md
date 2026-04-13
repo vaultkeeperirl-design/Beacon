@@ -9,3 +9,9 @@
 **Learning:** Raid functionality in a streaming platform requires cross-room synchronization. Validating target stream existence in the `activeStreams` Map prevents "dead-end" raids. Calculating viewer counts via `io.sockets.adapter.rooms.get(streamId)?.size` allows for meaningful system announcements in the target stream's chat, enhancing the social connectivity of the platform.
 
 **Action:** Always validate target room state and notify the recipient when implementing features that move or redirect users between rooms or streams.
+
+## 2026-03-20 - O(1) Random Selection & Sync
+
+**Learning:** When maintaining multiple data structures for performance (like a Map for metadata and an Array for random access), encapsulating mutations within specialized helper functions (`addActiveStream`, `removeActiveStream`) prevents state desync. The "swap-with-last" strategy for array removals ensures O(1) performance without the O(N) cost of `splice()`.
+
+**Action:** Always use synchronized helper functions when managing complementary data structures for performance optimizations.
