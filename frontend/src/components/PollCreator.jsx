@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { X, Plus, Trash2, PieChart } from 'lucide-react';
 
 export default function PollCreator({ isOpen, onClose, onStartPoll }) {
   const [question, setQuestion] = useState('');
   const [options, setOptions] = useState(['', '']);
   const [duration, setDuration] = useState(null);
+  const prevOptionsLength = useRef(options.length);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -15,6 +16,18 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
     }
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
+
+  // ✨ Focus newly added option input
+  useEffect(() => {
+    if (options.length > prevOptionsLength.current && options.length > 2) {
+      const lastIdx = options.length - 1;
+      // Use setTimeout to ensure focus happens after React render cycle
+      setTimeout(() => {
+        document.getElementById(`poll-option-${lastIdx}`)?.focus();
+      }, 0);
+    }
+    prevOptionsLength.current = options.length;
+  }, [options.length]);
 
   if (!isOpen) return null;
 
@@ -58,6 +71,9 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="poll-creator-title"
         className="bg-neutral-900 border border-neutral-800 rounded-2xl w-full max-w-md p-6 shadow-2xl relative animate-in fade-in zoom-in duration-200"
         onClick={(e) => e.stopPropagation()}
       >
@@ -70,7 +86,7 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
           <X className="w-5 h-5" />
         </button>
 
-        <h2 className="text-xl font-bold text-white mb-6 flex items-center gap-2">
+        <h2 id="poll-creator-title" className="text-xl font-bold text-white mb-6 flex items-center gap-2">
           <PieChart className="w-5 h-5 text-beacon-500" />
           Create Poll
         </h2>
@@ -95,33 +111,42 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
             />
           </div>
 
-          <div className="space-y-3">
-            <label htmlFor="poll-option-0" className="block text-sm font-semibold text-neutral-300">Options</label>
+          <fieldset className="space-y-3">
+            <legend className="sr-only">Poll Options</legend>
+            <div className="block text-sm font-semibold text-neutral-300">Options</div>
             {options.map((opt, idx) => (
-              <div key={idx} className="flex gap-2">
-                <input
-                  id={`poll-option-${idx}`}
-                  type="text"
-                  value={opt}
-                  onChange={(e) => handleOptionChange(idx, e.target.value)}
-                  className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-4 py-2 text-white focus:border-beacon-500 outline-none transition-colors"
-                  placeholder={`Option ${idx + 1}`}
-                  maxLength={50}
-                />
-                {options.length > 2 && (
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveOption(idx)}
-                    className="p-2 text-neutral-500 hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-colors"
-                    aria-label={`Remove option ${idx + 1}`}
-                    title={`Remove option ${idx + 1}`}
-                  >
-                    <Trash2 className="w-5 h-5" />
-                  </button>
-                )}
+              <div key={idx} className="flex flex-col gap-1.5">
+                <div className="flex gap-2">
+                  <input
+                    id={`poll-option-${idx}`}
+                    type="text"
+                    value={opt}
+                    onChange={(e) => handleOptionChange(idx, e.target.value)}
+                    className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-4 py-2 text-white focus:border-beacon-500 outline-none transition-colors"
+                    placeholder={`Option ${idx + 1}`}
+                    aria-label={`Option ${idx + 1}`}
+                    maxLength={50}
+                  />
+                  {options.length > 2 && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveOption(idx)}
+                      className="p-2 text-neutral-500 hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-colors"
+                      aria-label={`Remove option ${idx + 1}`}
+                      title={`Remove option ${idx + 1}`}
+                    >
+                      <Trash2 className="w-5 h-5" />
+                    </button>
+                  )}
+                </div>
+                <div className="flex justify-end pr-2">
+                   <span className={`text-[10px] font-mono ${opt.length >= 45 ? 'text-beacon-500' : 'text-neutral-500'}`}>
+                     {opt.length}/50
+                   </span>
+                </div>
               </div>
             ))}
-          </div>
+          </fieldset>
 
           <button
             type="button"
