@@ -748,6 +748,64 @@ function hasPathToBroadcaster(mesh, startNodeId) {
 }
 
 /**
+ * Identifies orphaned or islanded nodes in the mesh and attempts to re-parent them.
+ * Uses an O(N) BFS pass to find all nodes reachable from the broadcaster.
+ * @param {string} streamId - The ID of the stream.
+ * @param {boolean} skipHealing - Internal flag to prevent recursive healing loops.
+ */
+function healOrphans(streamId, skipHealing = false) {
+  if (skipHealing || !streamMeshTopology.has(streamId)) return;
+
+  const mesh = streamMeshTopology.get(streamId);
+  const reachable = new Set();
+  const queue = [];
+
+  // Find broadcaster
+  let broadcasterId = null;
+  for (const [id, node] of mesh.entries()) {
+    if (node.isBroadcaster) {
+      broadcasterId = id;
+      break;
+    }
+  }
+
+  if (!broadcasterId) return;
+
+  // BFS to find all reachable nodes starting from the broadcaster
+  queue.push(broadcasterId);
+  reachable.add(broadcasterId);
+
+  let head = 0;
+  while (head < queue.length) {
+    const currentId = queue[head++];
+    const node = mesh.get(currentId);
+    if (node && node.children) {
+      for (const childId of node.children) {
+        if (!reachable.has(childId)) {
+          reachable.add(childId);
+          queue.push(childId);
+        }
+      }
+    }
+  }
+
+  // Any node not in reachable is an orphan or part of an island
+  for (const [id, node] of mesh.entries()) {
+    if (!reachable.has(id)) {
+      console.log(`[Mesh] Healing orphaned node ${id} in stream ${streamId}`);
+      // Detach from current (stale) parent if any
+      if (node.parent) {
+        const parentNode = mesh.get(node.parent);
+        if (parentNode) parentNode.children.delete(id);
+      }
+      node.parent = null;
+      // Re-add to mesh to find a new valid parent
+      addNodeToMesh(streamId, id, false, true); // Use internal skipHealing flag
+    }
+  }
+}
+
+/**
  * Checks if there is another authenticated broadcaster for the given streamId
  * in the same room, excluding the current socket.
  * ⚡ Performance Optimization: Uses broadcasterSessions Map for O(1) lookup.
@@ -765,25 +823,46 @@ const isAnotherBroadcasterActive = (streamId, currentSocketId) => {
   return sessions.size > 0;
 };
 
-function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
+/**
+ * Adds a node to the stream's mesh topology or updates its role.
+ * Handles host promotion and ensures proper parent assignment.
+ * @param {string} streamId - The ID of the stream.
+ * @param {string} socketId - The ID of the socket.
+ * @param {boolean} isBroadcaster - Whether the node is the broadcaster.
+ * @param {boolean} skipHealing - Internal flag to prevent recursive healing loops.
+ */
+function addNodeToMesh(streamId, socketId, isBroadcaster = false, skipHealing = false) {
   if (!streamMeshTopology.has(streamId)) {
     streamMeshTopology.set(streamId, new Map());
   }
 
   const mesh = streamMeshTopology.get(streamId);
+  const socket = io.sockets.sockets.get(socketId);
 
-  // If node already exists, don't reset its state (children/parent)
-  // This can happen on reconnects or re-joins to the same stream
+  // If node already exists, don't reset its state (children/parent) unless promoted
   if (mesh.has(socketId)) {
     const node = mesh.get(socketId);
-    node.isBroadcaster = isBroadcaster;
-    const socket = io.sockets.sockets.get(socketId);
     if (socket?.accountName) node.accountName = socket.accountName;
+
+    // Handle Host Promotion: If a viewer becomes a broadcaster, detach from current parent
+    if (isBroadcaster && !node.isBroadcaster) {
+      if (node.parent) {
+        const parentNode = mesh.get(node.parent);
+        if (parentNode) parentNode.children.delete(socketId);
+        node.parent = null;
+      }
+      node.isBroadcaster = true;
+      console.log(`[Mesh] Promoted ${socketId} to Broadcaster in stream ${streamId}`);
+      // Trigger healing for all other nodes now that a new root is available
+      healOrphans(streamId, skipHealing);
+      return;
+    }
+
+    node.isBroadcaster = isBroadcaster;
     // Only return if it already has a parent or it's the broadcaster.
     // If it exists but has no parent (orphan), we continue to find it one.
     if (node.parent || isBroadcaster) return;
   } else {
-    const socket = io.sockets.sockets.get(socketId);
     mesh.set(socketId, {
       children: new Set(),
       parent: null,
@@ -794,7 +873,9 @@ function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
   }
 
   if (isBroadcaster) {
-    return; // Broadcaster has no parent
+    // New broadcaster joined, trigger healing in case there were orphans
+    healOrphans(streamId, skipHealing);
+    return;
   }
 
   // ⚡ Performance Optimization: Greedy O(N) Parent Selection
@@ -811,6 +892,12 @@ function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
       // This prevents cycles and ensures the tree is always connected to the root.
       if (!node.isBroadcaster && !hasPathToBroadcaster(mesh, id)) {
         console.log(`[Mesh] Skipping potential parent ${id} for ${socketId} - no path to broadcaster`);
+        continue;
+      }
+
+      // 🌉 Bridge: Enforce that only nodes with positive capacity can be parents.
+      // This ensures the P2P tree actually relays data. Broadcaster is exempt.
+      if (!node.isBroadcaster && (!node.metrics || node.metrics.uploadMbps <= 0)) {
         continue;
       }
 
@@ -849,6 +936,11 @@ function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
   }
 }
 
+/**
+ * Removes a node from the mesh and heals any resulting orphans.
+ * @param {string} streamId - The ID of the stream.
+ * @param {string} socketId - The ID of the socket.
+ */
 function removeNodeFromMesh(streamId, socketId) {
   if (!streamMeshTopology.has(streamId)) return;
 
@@ -864,22 +956,22 @@ function removeNodeFromMesh(streamId, socketId) {
     }
   }
 
-  // If node had children, they are orphaned. Re-add them to the mesh.
-  const orphans = Array.from(node.children);
+  // Detach children from the departing node
+  for (const childId of node.children) {
+    const childNode = mesh.get(childId);
+    if (childNode) childNode.parent = null;
+  }
+
   mesh.delete(socketId);
 
   // 🌉 Bridge: Clean up empty mesh maps to prevent memory leaks
   if (mesh.size === 0) {
     streamMeshTopology.delete(streamId);
+    return;
   }
 
-  for (const orphanId of orphans) {
-    if (mesh.has(orphanId)) {
-      mesh.get(orphanId).parent = null;
-      // Re-add to find a new parent
-      addNodeToMesh(streamId, orphanId, false);
-    }
-  }
+  // Trigger centralized healing for any disconnected sub-trees
+  healOrphans(streamId);
 }
 
 io.on('connection', (socket) => {
@@ -926,6 +1018,12 @@ io.on('connection', (socket) => {
           mesh.get(socket.id).accountName = username;
           console.log(`[Mesh] Updated identity for ${socket.id} in stream ${streamId}`);
         }
+
+        // 🌉 Bridge: If the user just authenticated as the host of their current room,
+        // promote them to the root of the mesh.
+        if (username === streamId) {
+          addNodeToMesh(streamId, socket.id, true);
+        }
       }
     });
   });
@@ -969,111 +1067,111 @@ io.on('connection', (socket) => {
 
     // Leave previous room if any to prevent double counting or stale state
     if (socket.currentRoom && socket.currentRoom !== streamId) {
-       const prevRoom = socket.currentRoom;
+      const prevRoom = socket.currentRoom;
 
-       // ⚡ Performance Optimization: Remove from broadcaster sessions if leaving own stream
-       if (socket.isAuthenticated && socket.username === prevRoom) {
-          updateBroadcasterSession(prevRoom, socket.id, false);
-       }
+      // ⚡ Performance Optimization: Remove from broadcaster sessions if leaving own stream
+      if (socket.isAuthenticated && socket.username === prevRoom) {
+        updateBroadcasterSession(prevRoom, socket.id, false);
+      }
 
-       // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
-       // activeStreams logic: If host leaves, redirect viewers
-       if (socket.isAuthenticated && socket.username === prevRoom && activeStreams.has(prevRoom) && !isAnotherBroadcasterActive(prevRoom, socket.id)) {
-          activeStreams.delete(prevRoom);
-          streamSquads.delete(prevRoom);
-          lastAdTrigger.delete(prevRoom);
-          relayerSplitsCache.delete(prevRoom);
-          // Check for active poll and clear its timeout
-          cleanupPoll(prevRoom, true);
-          const redirect = getRandomStreamId();
-          socket.to(prevRoom).emit('stream-ended', { redirect });
-       }
+      // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
+      // activeStreams logic: If host leaves, redirect viewers
+      if (socket.isAuthenticated && socket.username === prevRoom && activeStreams.has(prevRoom) && !isAnotherBroadcasterActive(prevRoom, socket.id)) {
+        activeStreams.delete(prevRoom);
+        streamSquads.delete(prevRoom);
+        lastAdTrigger.delete(prevRoom);
+        relayerSplitsCache.delete(prevRoom);
+        // Check for active poll and clear its timeout
+        cleanupPoll(prevRoom, true);
+        const redirect = getRandomStreamId();
+        socket.to(prevRoom).emit('stream-ended', { redirect });
+      }
 
-       socket.leave(prevRoom);
-       // 🌉 Bridge: Ensure node is removed from previous mesh during room switch
-       removeNodeFromMesh(prevRoom, socket.id);
-       // Notify previous room
-       const prevCount = io.sockets.adapter.rooms.get(prevRoom)?.size || 0;
-       io.to(prevRoom).emit('room-users-update', prevCount);
-       socket.to(prevRoom).emit('user-disconnected', { id: socket.id, username: socket.username });
-       socket.currentRoom = null;
+      socket.leave(prevRoom);
+      // 🌉 Bridge: Ensure node is removed from previous mesh during room switch
+      removeNodeFromMesh(prevRoom, socket.id);
+      // Notify previous room
+      const prevCount = io.sockets.adapter.rooms.get(prevRoom)?.size || 0;
+      io.to(prevRoom).emit('room-users-update', prevCount);
+      socket.to(prevRoom).emit('user-disconnected', { id: socket.id, username: socket.username });
+      socket.currentRoom = null;
     }
 
     if (streamId) {
-        if (socket.currentRoom !== streamId) {
-            socket.join(streamId);
-            socket.currentRoom = streamId;
-            console.log(`Socket ${socket.id} (${socket.username || 'unknown'}) joined stream ${streamId}`);
+      if (socket.currentRoom !== streamId) {
+        socket.join(streamId);
+        socket.currentRoom = streamId;
+        console.log(`Socket ${socket.id} (${socket.username || 'unknown'}) joined stream ${streamId}`);
 
-            // Notify others for potential P2P connection
-            socket.to(streamId).emit('user-connected', { id: socket.id, username: socket.username });
+        // Notify others for potential P2P connection
+        socket.to(streamId).emit('user-connected', { id: socket.id, username: socket.username });
+      }
+
+      // 🛡️ SECURITY: Only authenticated hosts can start an active stream session
+      // If the user is the host, mark stream as active
+      if (socket.isAuthenticated && socket.username === streamId) {
+        // ⚡ Performance Optimization: Track broadcaster session
+        updateBroadcasterSession(streamId, socket.id, true);
+
+        if (!activeStreams.has(streamId)) {
+          const user = getUserStmt.get(socket.username);
+          activeStreams.set(streamId, {
+            title: 'Welcome to my stream!',
+            tags: 'Beacon, P2P, Streaming',
+            streamer: socket.username,
+            avatar: user ? user.avatar_url : null
+          });
         }
+      }
 
-        // 🛡️ SECURITY: Only authenticated hosts can start an active stream session
-        // If the user is the host, mark stream as active
-        if (socket.isAuthenticated && socket.username === streamId) {
-          // ⚡ Performance Optimization: Track broadcaster session
-          updateBroadcasterSession(streamId, socket.id, true);
+      // Add to Mesh Tracker
+      addNodeToMesh(streamId, socket.id, socket.username === streamId);
 
-          if (!activeStreams.has(streamId)) {
-            const user = getUserStmt.get(socket.username);
-            activeStreams.set(streamId, {
-              title: 'Welcome to my stream!',
-              tags: 'Beacon, P2P, Streaming',
-              streamer: socket.username,
-              avatar: user ? user.avatar_url : null
-            });
-          }
-        }
+      // Broadcast updated participant count to the room (and acknowledged requester)
+      const count = io.sockets.adapter.rooms.get(streamId)?.size || 0;
+      io.to(streamId).emit('room-users-update', count);
 
-        // Add to Mesh Tracker
-        addNodeToMesh(streamId, socket.id, socket.username === streamId);
-
-        // Broadcast updated participant count to the room (and acknowledged requester)
-        const count = io.sockets.adapter.rooms.get(streamId)?.size || 0;
-        io.to(streamId).emit('room-users-update', count);
-
-        // Send current active poll to the joining user (sanitized)
-        if (activePolls.has(streamId)) {
-          const poll = activePolls.get(streamId);
-          const { voters: _v, timeoutId: _t, ...pollData } = poll;
-          socket.emit('poll-update', pollData);
-        }
+      // Send current active poll to the joining user (sanitized)
+      if (activePolls.has(streamId)) {
+        const poll = activePolls.get(streamId);
+        const { voters: _v, timeoutId: _t, ...pollData } = poll;
+        socket.emit('poll-update', pollData);
+      }
     }
   });
 
   socket.on('leave-stream', () => {
     if (socket.currentRoom) {
-       const room = socket.currentRoom;
+      const room = socket.currentRoom;
 
-       // ⚡ Performance Optimization: Remove from broadcaster sessions if leaving own stream
-       if (socket.isAuthenticated && socket.username === room) {
-          updateBroadcasterSession(room, socket.id, false);
-       }
+      // ⚡ Performance Optimization: Remove from broadcaster sessions if leaving own stream
+      if (socket.isAuthenticated && socket.username === room) {
+        updateBroadcasterSession(room, socket.id, false);
+      }
 
-       // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
-       // activeStreams logic: If host leaves, redirect viewers
-       if (socket.isAuthenticated && socket.username === room && activeStreams.has(room) && !isAnotherBroadcasterActive(room, socket.id)) {
-          activeStreams.delete(room);
-          streamSquads.delete(room);
-          lastAdTrigger.delete(room);
-          relayerSplitsCache.delete(room);
-          // Check for active poll and clear its timeout
-          cleanupPoll(room, true);
-          const redirect = getRandomStreamId();
-          socket.to(room).emit('stream-ended', { redirect });
-       }
+      // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
+      // activeStreams logic: If host leaves, redirect viewers
+      if (socket.isAuthenticated && socket.username === room && activeStreams.has(room) && !isAnotherBroadcasterActive(room, socket.id)) {
+        activeStreams.delete(room);
+        streamSquads.delete(room);
+        lastAdTrigger.delete(room);
+        relayerSplitsCache.delete(room);
+        // Check for active poll and clear its timeout
+        cleanupPoll(room, true);
+        const redirect = getRandomStreamId();
+        socket.to(room).emit('stream-ended', { redirect });
+      }
 
-       socket.leave(room);
+      socket.leave(room);
 
-       // Remove from Mesh Tracker
-       removeNodeFromMesh(room, socket.id);
+      // Remove from Mesh Tracker
+      removeNodeFromMesh(room, socket.id);
 
-       const count = io.sockets.adapter.rooms.get(room)?.size || 0;
-       io.to(room).emit('room-users-update', count);
-       socket.to(room).emit('user-disconnected', { id: socket.id, username: socket.username });
-       socket.currentRoom = null;
-       console.log(`Socket ${socket.id} left stream ${room}`);
+      const count = io.sockets.adapter.rooms.get(room)?.size || 0;
+      io.to(room).emit('room-users-update', count);
+      socket.to(room).emit('user-disconnected', { id: socket.id, username: socket.username });
+      socket.currentRoom = null;
+      console.log(`Socket ${socket.id} left stream ${room}`);
     }
   });
 
@@ -1154,23 +1252,20 @@ io.on('connection', (socket) => {
         // Advanced Mesh Routing: Handling "Bad" Nodes
         // If upload is terribly slow or latency is very high, forcefully evict children to keep the tree healthy
         if ((uploadMbps > 0 && uploadMbps < 0.5) || latency > 1000) {
-           if (node.children.size > 0) {
-             console.log(`[Mesh] Node ${socket.id} in stream ${streamId} identified as poor performing (upload: ${uploadMbps}Mbps, lat: ${latency}ms). Re-parenting children...`);
-             const orphans = Array.from(node.children);
-             for (const orphanId of orphans) {
-                // Remove from parent
-                node.children.delete(orphanId);
-                const orphanNode = mesh.get(orphanId);
-                if (orphanNode) orphanNode.parent = null;
+          if (node.children.size > 0) {
+            console.log(`[Mesh] Node ${socket.id} in stream ${streamId} identified as poor performing (upload: ${uploadMbps}Mbps, lat: ${latency}ms). Re-parenting children...`);
+            for (const orphanId of node.children) {
+              const orphanNode = mesh.get(orphanId);
+              if (orphanNode) orphanNode.parent = null;
 
-                // Disconnect their P2P connection
-                io.to(orphanId).emit('user-disconnected', { id: socket.id });
-                io.to(socket.id).emit('user-disconnected', { id: orphanId });
-
-                // Find a new parent
-                addNodeToMesh(streamId, orphanId, false);
-             }
-           }
+              // Disconnect their P2P connection to force a fresh WebRTC handshake with new parent
+              io.to(orphanId).emit('user-disconnected', { id: socket.id });
+              io.to(socket.id).emit('user-disconnected', { id: orphanId });
+            }
+            node.children.clear();
+            // Trigger centralized healing
+            healOrphans(streamId);
+          }
         }
       }
     }
@@ -1472,5 +1567,10 @@ module.exports = {
   broadcasterSessions,
   updateBroadcasterSession,
   JWT_SECRET,
-  isAnotherBroadcasterActive
+  isAnotherBroadcasterActive,
+  streamMeshTopology,
+  addNodeToMesh,
+  healOrphans,
+  removeNodeFromMesh,
+  forceHeal: healOrphans // Alias for testing
 };
