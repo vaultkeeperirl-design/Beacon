@@ -27,6 +27,19 @@ ChatMessage.displayName = 'ChatMessage';
 
 const EMOTES = ['🔥', '🚀', '💎', '🙌', '👀', '✨', '⚡', '🌉', '🛠️', '🏗️'];
 
+const EMOTE_LABELS = {
+  '🔥': 'Fire',
+  '🚀': 'Rocket',
+  '💎': 'Diamond',
+  '🙌': 'Hands Up',
+  '👀': 'Eyes',
+  '✨': 'Sparkles',
+  '⚡': 'Zap',
+  '🌉': 'Bridge',
+  '🛠️': 'Tools',
+  '🏗️': 'Building'
+};
+
 const Chat = memo(function Chat({
   streamId,
   className = "fixed right-0 top-16 bottom-0 w-80 z-40 hidden lg:flex shadow-xl border-l border-neutral-800",
@@ -176,7 +189,9 @@ const Chat = memo(function Chat({
                      key={emote}
                      type="button"
                      onClick={() => addEmote(emote)}
-                     className="w-8 h-8 flex items-center justify-center hover:bg-neutral-800 rounded transition-colors text-lg"
+                     aria-label={`Add ${EMOTE_LABELS[emote]} emote`}
+                     title={EMOTE_LABELS[emote]}
+                     className="w-8 h-8 flex items-center justify-center hover:bg-neutral-800 rounded transition-all text-lg hover:scale-125 focus-visible:scale-125 focus-visible:bg-neutral-800 focus-visible:ring-1 focus-visible:ring-beacon-500 outline-none transform"
                    >
                      {emote}
                    </button>
