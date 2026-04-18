@@ -9,3 +9,9 @@
 **Learning:** Raid functionality in a streaming platform requires cross-room synchronization. Validating target stream existence in the `activeStreams` Map prevents "dead-end" raids. Calculating viewer counts via `io.sockets.adapter.rooms.get(streamId)?.size` allows for meaningful system announcements in the target stream's chat, enhancing the social connectivity of the platform.
 
 **Action:** Always validate target room state and notify the recipient when implementing features that move or redirect users between rooms or streams.
+
+## 2026-04-18 - Centralized Mesh Healing
+
+**Learning:** In tree-based P2P topologies, BFS-based reachability checks (e.g., `healOrphans`) are superior to local child-reattachment for handling islanded subtrees and ensuring mesh integrity after large-scale disruptions or broadcaster promotions.
+
+**Action:** Use centralized healing logic triggered by node departures or state changes instead of fragmented manual re-parenting loops.
