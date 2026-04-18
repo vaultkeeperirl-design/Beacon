@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, memo, useCallback } from 'react';
-import { Send, Smile } from 'lucide-react';
+import { Send, Smile, ChevronDown } from 'lucide-react';
 import { useChat } from '../hooks/useChat';
 import PollWidget from './PollWidget';
 
@@ -26,6 +26,19 @@ const ChatMessage = memo(({ msg, onMention }) => (
 ChatMessage.displayName = 'ChatMessage';
 
 const EMOTES = ['🔥', '🚀', '💎', '🙌', '👀', '✨', '⚡', '🌉', '🛠️', '🏗️'];
+
+const EMOTE_LABELS = {
+  '🔥': 'Fire',
+  '🚀': 'Rocket',
+  '💎': 'Gem',
+  '🙌': 'Hands up',
+  '👀': 'Eyes',
+  '✨': 'Sparkles',
+  '⚡': 'Zap',
+  '🌉': 'Bridge',
+  '🛠️': 'Hammer and wrench',
+  '🏗️': 'Building construction'
+};
 
 const Chat = memo(function Chat({
   streamId,
@@ -160,13 +173,14 @@ const Chat = memo(function Chat({
                type="button"
                onClick={() => setIsEmotePickerOpen(!isEmotePickerOpen)}
                className="flex items-center gap-1.5 cursor-pointer hover:text-neutral-400 transition-colors focus-visible:ring-1 focus-visible:ring-beacon-500 rounded outline-none"
-               aria-label="Open emotes menu"
-               title="Open emotes menu"
+               aria-label={isEmotePickerOpen ? "Close emotes menu" : "Open emotes menu"}
+               title={isEmotePickerOpen ? "Close emotes menu" : "Open emotes menu"}
                aria-expanded={isEmotePickerOpen}
                aria-haspopup="true"
              >
                <Smile className="w-3.5 h-3.5" />
                <span>Emotes</span>
+               <ChevronDown className={`w-3 h-3 transition-transform duration-200 ${isEmotePickerOpen ? 'rotate-180' : ''}`} />
              </button>
 
              {isEmotePickerOpen && (
@@ -176,7 +190,9 @@ const Chat = memo(function Chat({
                      key={emote}
                      type="button"
                      onClick={() => addEmote(emote)}
-                     className="w-8 h-8 flex items-center justify-center hover:bg-neutral-800 rounded transition-colors text-lg"
+                     className="w-8 h-8 flex items-center justify-center hover:bg-neutral-800 rounded transition-all text-lg hover:scale-125 focus-visible:scale-125 transform"
+                     aria-label={`Add ${EMOTE_LABELS[emote] || 'emote'}`}
+                     title={`Add ${EMOTE_LABELS[emote] || 'emote'}`}
                    >
                      {emote}
                    </button>
