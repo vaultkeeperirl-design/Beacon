@@ -26,6 +26,18 @@ const ChatMessage = memo(({ msg, onMention }) => (
 ChatMessage.displayName = 'ChatMessage';
 
 const EMOTES = ['🔥', '🚀', '💎', '🙌', '👀', '✨', '⚡', '🌉', '🛠️', '🏗️'];
+const EMOTE_LABELS = {
+  '🔥': 'Fire',
+  '🚀': 'Rocket',
+  '💎': 'Gem',
+  '🙌': 'Hands Up',
+  '👀': 'Eyes',
+  '✨': 'Sparkles',
+  '⚡': 'Zap',
+  '🌉': 'Bridge',
+  '🛠️': 'Tools',
+  '🏗️': 'Building'
+};
 
 const Chat = memo(function Chat({
   streamId,
@@ -106,7 +118,12 @@ const Chat = memo(function Chat({
       {showHeader && (
         <div className="p-3 border-b border-neutral-800 font-bold text-center uppercase tracking-wider text-xs text-neutral-500 bg-neutral-900/50 backdrop-blur-sm flex justify-between px-4">
           <span>Stream Chat</span>
-          <span className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'} self-center`} title={isConnected ? 'Connected' : 'Disconnected'}></span>
+          <span
+            className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'} self-center`}
+            title={isConnected ? 'Connected' : 'Disconnected'}
+            role="img"
+            aria-label={isConnected ? 'Connected' : 'Disconnected'}
+          ></span>
         </div>
       )}
 
@@ -176,7 +193,9 @@ const Chat = memo(function Chat({
                      key={emote}
                      type="button"
                      onClick={() => addEmote(emote)}
-                     className="w-8 h-8 flex items-center justify-center hover:bg-neutral-800 rounded transition-colors text-lg"
+                     className="w-8 h-8 flex items-center justify-center hover:bg-neutral-800 rounded transition-all transform hover:scale-125 focus-visible:scale-125 text-lg"
+                     aria-label={`Add ${EMOTE_LABELS[emote]} emote`}
+                     title={`Add ${EMOTE_LABELS[emote]} emote`}
                    >
                      {emote}
                    </button>
