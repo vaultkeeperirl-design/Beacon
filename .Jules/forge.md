@@ -9,3 +9,9 @@
 **Learning:** Raid functionality in a streaming platform requires cross-room synchronization. Validating target stream existence in the `activeStreams` Map prevents "dead-end" raids. Calculating viewer counts via `io.sockets.adapter.rooms.get(streamId)?.size` allows for meaningful system announcements in the target stream's chat, enhancing the social connectivity of the platform.
 
 **Action:** Always validate target room state and notify the recipient when implementing features that move or redirect users between rooms or streams.
+
+## 2026-03-25 - BFS-based Mesh Healing & Promotion
+
+**Learning:** In tree-based P2P topologies, local child-reattachment is insufficient for handling islanded subtrees or retroactive host promotions. Implementing a centralized `healOrphans` function using an O(N) BFS reachability pass ensures all nodes are correctly parented to the root. Using a `skipHealing` flag during re-parenting prevents infinite recursion.
+
+**Action:** Use centralized BFS reachability checks to maintain mesh integrity after large-scale disruptions, room switches, or identity promotions.
