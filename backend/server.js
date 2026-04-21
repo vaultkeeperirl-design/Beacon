@@ -69,9 +69,9 @@ const updateBroadcasterSession = (streamId, socketId, add) => {
 };
 
 // Prepared SQL Statements for Performance
-const updateCreditsStmt = db.prepare('UPDATE Users SET credits = credits + ? WHERE username = ?');
+const updateCreditsStmt = db.prepare('UPDATE Users SET credits = credits + ? WHERE username = ? RETURNING credits');
 const deductCreditsStmt = db.prepare('UPDATE Users SET credits = credits - ? WHERE username = ?');
-const deductCreditsWithCheckStmt = db.prepare('UPDATE Users SET credits = credits - ? WHERE username = ? AND credits >= ?');
+const deductCreditsWithCheckStmt = db.prepare('UPDATE Users SET credits = credits - ? WHERE username = ? AND credits >= ? RETURNING credits');
 const getCreditsStmt = db.prepare('SELECT credits FROM Users WHERE username = ?');
 const getUserStmt = db.prepare('SELECT id, username, avatar_url, bio, follower_count, (SELECT COUNT(*) FROM Follows WHERE follower_id = Users.id) AS following_count FROM Users WHERE username = ?');
 const getUserWithHashStmt = db.prepare('SELECT * FROM Users WHERE username = ?');
@@ -148,8 +148,9 @@ const distributeCredits = (squad, totalAmount) => {
   for (const member of squad) {
     const cut = totalAmount * (member.split / 100);
     if (cut > 0) {
-      updateCreditsStmt.run(cut, member.username);
-      const row = getCreditsStmt.get(member.username);
+      // ⚡ Performance Optimization: Using RETURNING clause in updateCreditsStmt
+      // to get the updated balance in a single atomic operation.
+      const row = updateCreditsStmt.get(cut, member.username);
       if (row) {
         updates.push({ username: member.username, balance: row.credits });
       }
@@ -167,20 +168,21 @@ const distributeCreditsTx = db.transaction(distributeCredits);
 // ⚡ Performance Optimization: Specialized transaction for high-frequency single-user credit updates.
 // This avoids the overhead of creating 'squad' and 'updates' arrays in metrics-report.
 const updateSingleUserCreditsTx = db.transaction((username, amount) => {
-  updateCreditsStmt.run(amount, username);
-  return getCreditsStmt.get(username);
+  // ⚡ Performance Optimization: Consolidate UPDATE and SELECT into one atomic operation.
+  return updateCreditsStmt.get(amount, username);
 });
 
 const revenueTx = db.transaction((tipper, amount, squad, relayers, relayTotal, squadTotal) => {
+  const results = [];
   if (tipper) {
-    // ⚡ Performance Optimization: Merge balance check and deduction into a single atomic UPDATE.
-    const info = deductCreditsWithCheckStmt.run(amount, tipper, amount);
-    if (info.changes === 0) {
+    // ⚡ Performance Optimization: Merge balance check, deduction, and SELECT into a single atomic operation.
+    const row = deductCreditsWithCheckStmt.get(amount, tipper, amount);
+    if (!row) {
       throw new Error('INSUFFICIENT_FUNDS');
     }
+    results.push({ username: tipper, balance: row.credits });
   }
 
-  const results = [];
   // Distribute 80% to squad
   results.push(...distributeCredits(squad, squadTotal));
   // Distribute 20% to relayers
@@ -722,30 +724,6 @@ const streamMeshTopology = new Map();
 // Configuration
 const MAX_CHILDREN_PER_NODE = 2; // Keep it low for browser WebRTC stability
 
-/**
- * Verifies if a node has a valid upstream path to the broadcaster.
- * Prevents mesh cycles and ensures viewers only connect to viable nodes.
- * @param {Map} mesh - The mesh topology for the stream.
- * @param {string} startNodeId - The ID of the node to check from.
- * @returns {boolean} True if a path to the broadcaster exists.
- */
-function hasPathToBroadcaster(mesh, startNodeId) {
-  let currentId = startNodeId;
-  const visited = new Set();
-
-  while (currentId) {
-    if (visited.has(currentId)) return false; // Cycle detected
-    visited.add(currentId);
-
-    const node = mesh.get(currentId);
-    if (!node) return false;
-    if (node.isBroadcaster) return true;
-
-    currentId = node.parent;
-  }
-
-  return false;
-}
 
 /**
  * Checks if there is another authenticated broadcaster for the given streamId
@@ -799,17 +777,44 @@ function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
 
   // ⚡ Performance Optimization: Greedy O(N) Parent Selection
   // Previously, this used an O(N log N) sort with intermediate object allocations.
-  // Now, we use a single-pass greedy approach to find the best parent, reducing
-  // CPU overhead and GC pressure as the viewer count grows.
+  // Then it used an O(N * H) greedy approach due to O(H) reachability check inside the loop.
+  // Now, we pre-calculate reachability in a single O(N) pass to ensure O(N) total time.
   let assignedParent = null;
   let bestScore = -1;
   let bestChildrenCount = Infinity;
+
+  // Pre-calculate reachability to avoid O(N*H) complexity
+  const reachableNodes = new Set();
+  const queue = [];
+
+  // Find broadcaster(s) to start BFS
+  for (const [id, node] of mesh.entries()) {
+    if (node.isBroadcaster) {
+      reachableNodes.add(id);
+      queue.push(id);
+    }
+  }
+
+  // BFS to find all nodes with a path to broadcaster
+  let head = 0;
+  while (head < queue.length) {
+    const parentId = queue[head++];
+    const parentNode = mesh.get(parentId);
+    if (parentNode && parentNode.children) {
+      for (const childId of parentNode.children) {
+        if (!reachableNodes.has(childId)) {
+          reachableNodes.add(childId);
+          queue.push(childId);
+        }
+      }
+    }
+  }
 
   for (const [id, node] of mesh.entries()) {
     if (id !== socketId && node.children.size < MAX_CHILDREN_PER_NODE) {
       // 🌉 Bridge: Ensure potential parent has a valid path to the broadcaster.
       // This prevents cycles and ensures the tree is always connected to the root.
-      if (!node.isBroadcaster && !hasPathToBroadcaster(mesh, id)) {
+      if (!node.isBroadcaster && !reachableNodes.has(id)) {
         console.log(`[Mesh] Skipping potential parent ${id} for ${socketId} - no path to broadcaster`);
         continue;
       }
