@@ -124,10 +124,17 @@ describe('Chat Component - Optimistic UI', () => {
     fireEvent.change(input, { target: { value: 'Hello ' } });
     fireEvent.click(emoteButton);
 
-    const fireEmote = screen.getByText('🔥');
+    const fireEmote = screen.getByRole('button', { name: /Add Fire emote/i });
     fireEvent.click(fireEmote);
 
     expect(input.value).toBe('Hello 🔥');
     expect(document.activeElement).toBe(input);
+  });
+
+  it('should have accessible connection status indicator', () => {
+    render(<Chat streamId="test-stream" />);
+    const status = screen.getByLabelText(/Connected/i);
+    expect(status).toBeInTheDocument();
+    expect(status).toHaveAttribute('role', 'img');
   });
 });
