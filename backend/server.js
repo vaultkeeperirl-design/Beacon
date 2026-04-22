@@ -138,24 +138,25 @@ const getRandomStreamId = () => {
 };
 
 /**
- * Distributes credits to a list of squad members and emits wallet updates.
+ * Distributes credits to a list of squad members.
  * Should be called within a database transaction for atomicity.
+ * ⚡ Performance Optimization: Populates a results Map directly to avoid O(N)
+ * intermediate object allocations and array pushing.
  * @param {Array<{username: string, split: number}>} squad - List of members and their percentage splits.
  * @param {number} totalAmount - Total amount to be distributed.
+ * @param {Map<string, number>} results - Map to populate with username -> balance.
  */
-const distributeCredits = (squad, totalAmount) => {
-  const updates = [];
+const distributeCredits = (squad, totalAmount, results) => {
   for (const member of squad) {
     const cut = totalAmount * (member.split / 100);
     if (cut > 0) {
       updateCreditsStmt.run(cut, member.username);
       const row = getCreditsStmt.get(member.username);
       if (row) {
-        updates.push({ username: member.username, balance: row.credits });
+        results.set(member.username, row.credits);
       }
     }
   }
-  return updates;
 };
 
 // ⚡ Performance Optimization:
@@ -172,19 +173,24 @@ const updateSingleUserCreditsTx = db.transaction((username, amount) => {
 });
 
 const revenueTx = db.transaction((tipper, amount, squad, relayers, relayTotal, squadTotal) => {
+  const results = new Map();
+
   if (tipper) {
     // ⚡ Performance Optimization: Merge balance check and deduction into a single atomic UPDATE.
     const info = deductCreditsWithCheckStmt.run(amount, tipper, amount);
     if (info.changes === 0) {
       throw new Error('INSUFFICIENT_FUNDS');
     }
+    const row = getCreditsStmt.get(tipper);
+    if (row) {
+      results.set(tipper, row.credits);
+    }
   }
 
-  const results = [];
   // Distribute 80% to squad
-  results.push(...distributeCredits(squad, squadTotal));
+  distributeCredits(squad, squadTotal, results);
   // Distribute 20% to relayers
-  results.push(...distributeCredits(relayers, relayTotal));
+  distributeCredits(relayers, relayTotal, results);
 
   return results;
 });
@@ -271,17 +277,11 @@ const distributeCreditsToStream = (streamId, amount, tipper = null) => {
   const squadTotal = amount - (hasRelayers ? relayTotal : 0);
 
   try {
-    const updates = revenueTx(tipper, amount, squad, relayers, relayTotal, squadTotal);
+    const uniqueUpdates = revenueTx(tipper, amount, squad, relayers, relayTotal, squadTotal);
 
-    // ⚡ Performance Optimization: Deduplicate wallet update emissions.
-    // If a user is both a squad member and a relayer, aggregate their final balance
-    // to emit only one socket message per unique user.
-    const uniqueUpdates = new Map();
-    for (const update of updates) {
-      uniqueUpdates.set(update.username, update.balance);
-    }
-
-    // Emit updates after successful transaction to prevent state desync
+    // ⚡ Performance Optimization: Single-pass emission.
+    // The Map returned by revenueTx is already deduplicated and includes the tipper.
+    // This eliminates the redundant O(N) loop and Map creation previously done here.
     for (const [username, balance] of uniqueUpdates.entries()) {
       io.to(`user:${username}`).emit('wallet-update', { balance });
     }
@@ -641,13 +641,10 @@ app.post('/api/tip', authenticateToken, (req, res) => {
   try {
     // 🌉 Bridge: Use the unified distributeCreditsToStream to apply 80/20 split
     // and proportional relay rewards to Tips as well as Ads.
+    // ⚡ Performance Optimization: The tipper's balance update is now handled
+    // atomically inside distributeCreditsToStream, so we no longer need
+    // a separate getCreditsStmt lookup and emission here.
     distributeCreditsToStream(streamId, amount, tipper);
-
-    // Notify all of tipper's devices about the new balance
-    const updatedTipper = getCreditsStmt.get(tipper);
-    if (updatedTipper) {
-      io.to(`user:${tipper}`).emit('wallet-update', { balance: updatedTipper.credits });
-    }
 
     // Emit event to the room so chat can show the tip
     io.to(streamId).emit('chat-message', {
