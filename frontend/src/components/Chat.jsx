@@ -26,6 +26,18 @@ const ChatMessage = memo(({ msg, onMention }) => (
 ChatMessage.displayName = 'ChatMessage';
 
 const EMOTES = ['🔥', '🚀', '💎', '🙌', '👀', '✨', '⚡', '🌉', '🛠️', '🏗️'];
+const EMOTE_LABELS = {
+  '🔥': 'Fire',
+  '🚀': 'Rocket',
+  '💎': 'Gem',
+  '🙌': 'Raising Hands',
+  '👀': 'Eyes',
+  '✨': 'Sparkles',
+  '⚡': 'Bolt',
+  '🌉': 'Bridge',
+  '🛠️': 'Hammer and Wrench',
+  '🏗️': 'Building Construction'
+};
 
 const Chat = memo(function Chat({
   streamId,
@@ -106,7 +118,12 @@ const Chat = memo(function Chat({
       {showHeader && (
         <div className="p-3 border-b border-neutral-800 font-bold text-center uppercase tracking-wider text-xs text-neutral-500 bg-neutral-900/50 backdrop-blur-sm flex justify-between px-4">
           <span>Stream Chat</span>
-          <span className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'} self-center`} title={isConnected ? 'Connected' : 'Disconnected'}></span>
+          <span
+            className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'} self-center`}
+            title={isConnected ? 'Connected' : 'Disconnected'}
+            role="img"
+            aria-label={isConnected ? 'Connected' : 'Disconnected'}
+          ></span>
         </div>
       )}
 
@@ -170,13 +187,15 @@ const Chat = memo(function Chat({
              </button>
 
              {isEmotePickerOpen && (
-               <div className="absolute bottom-full mb-2 left-0 bg-neutral-900 border border-neutral-800 rounded-lg p-2 shadow-2xl grid grid-cols-5 gap-1 z-50 animate-in fade-in zoom-in-95 duration-100">
+               <div className="absolute bottom-full mb-2 left-0 bg-neutral-900 border border-neutral-800 rounded-lg p-2 shadow-2xl grid grid-cols-5 gap-1 z-50 animate-in fade-in zoom-in-95 duration-100 w-max min-w-[180px]">
                  {EMOTES.map(emote => (
                    <button
                      key={emote}
                      type="button"
                      onClick={() => addEmote(emote)}
-                     className="w-8 h-8 flex items-center justify-center hover:bg-neutral-800 rounded transition-colors text-lg"
+                     className="w-8 h-8 flex items-center justify-center hover:bg-neutral-800 rounded transition-all text-lg hover:scale-125 focus-visible:scale-125 focus-visible:bg-neutral-800 outline-none transform"
+                     aria-label={`Add ${EMOTE_LABELS[emote]} emote`}
+                     title={`Add ${EMOTE_LABELS[emote]} emote`}
                    >
                      {emote}
                    </button>
