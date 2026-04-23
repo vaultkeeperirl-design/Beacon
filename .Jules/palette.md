@@ -67,3 +67,7 @@
 ## 2026-04-01 - Keyboard Visibility for Hover-Based Controls
 **Learning:** UI elements that are only visible on hover (using `group-hover:opacity-100`) are inaccessible to keyboard users unless they also respond to focus. Without a focus-aware visibility trigger, keyboard users will tab into "invisible" interactive elements.
 **Action:** Always pair `group-hover:opacity-100` with `focus-within:opacity-100` on containers that hide interactive controls (like video players or overlay cards) to ensure they are visible when keyboard-focused.
+
+## 2026-04-10 - Semantic Switch Components
+**Learning:** Implementing toggle switches as a single semantic `<button type="button" role="switch">` that wraps both the label and the visual indicator provides the best accessibility and UX. It ensures a large, unified click target, correct ARIA state reporting, and native keyboard interaction (Space/Enter) without the complexity of nested interactive elements.
+**Action:** Favor single-button switch components over nested `div`/`button`/`label` structures for better screen reader and keyboard compatibility.

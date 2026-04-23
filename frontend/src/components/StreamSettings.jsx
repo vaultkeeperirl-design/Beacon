@@ -5,40 +5,32 @@ import { X, Server, Wifi, Zap, Activity } from 'lucide-react';
 const ToggleButton = memo(function ToggleButton({ id, label, icon, iconColorClass, iconBgClass, checked, onChange }) {
   const IconComponent = icon;
   return (
-    <div
+    <button
+      id={id}
+      type="button"
+      role="switch"
+      aria-checked={checked}
       onClick={onChange}
-      className="flex items-center justify-between cursor-pointer hover:bg-neutral-800/50 active:scale-[0.98] transition-all p-1.5 -mx-1.5 rounded-lg group"
+      className="w-full flex items-center justify-between cursor-pointer hover:bg-neutral-800/50 active:scale-[0.98] transition-all p-1.5 -mx-1.5 rounded-lg group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-beacon-500"
     >
       <div className="flex items-center gap-2">
         <div className={`p-1.5 rounded-lg ${iconBgClass} ${iconColorClass}`}>
           <IconComponent className="w-3.5 h-3.5" />
         </div>
-        <label
-          htmlFor={id}
-          className="text-xs font-semibold text-white cursor-pointer"
-          onClick={(e) => e.preventDefault()}
-        >
+        <span className="text-xs font-semibold text-white">
           {label}
-        </label>
+        </span>
       </div>
-      <button
-        id={id}
-        onClick={(e) => {
-          e.stopPropagation();
-          onChange();
-        }}
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        className={`w-8 h-4.5 rounded-full transition-colors relative flex items-center ${
+      <div
+        className={`w-8 h-4.5 rounded-full transition-colors relative flex items-center pointer-events-none ${
           checked ? 'bg-beacon-600' : 'bg-neutral-700'
         }`}
       >
         <div className={`w-3.5 h-3.5 bg-white rounded-full absolute transition-transform ${
           checked ? 'left-[18px]' : 'left-0.5'
         }`} />
-      </button>
-    </div>
+      </div>
+    </button>
   );
 });
 
