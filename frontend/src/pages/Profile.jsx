@@ -197,9 +197,9 @@ export default function Profile() {
                     type="button"
                     aria-label="Change avatar"
                     onClick={() => fileInputRef.current.click()}
-                    className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                    className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity outline-none"
                   >
-                    <div className="p-2 bg-beacon-600 rounded-full text-white">
+                    <div className="p-2 bg-beacon-600 rounded-full text-white group-focus-visible:ring-2 group-focus-visible:ring-beacon-500 transition-all">
                       <Edit2 className="w-5 h-5" />
                     </div>
                   </button>
