@@ -3,7 +3,7 @@ import Chat from '../components/Chat';
 import axios from 'axios';
 import { Share2, ThumbsUp, MoreHorizontal, UserPlus, UserCheck, Check } from 'lucide-react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useP2PSettings } from '../context/P2PContext';
 import { useFollowing } from '../context/FollowingContext';
 import { useSocket } from '../hooks/useSocket';
@@ -12,13 +12,12 @@ import StreamHealthIndicator from '../components/StreamHealthIndicator';
 import TipButton from '../components/TipButton';
 import { API_URL } from '../config/api';
 
-import { useState } from 'react';
-
 export default function Watch() {
   const { id } = useParams();
   const { username } = useP2PSettings();
   const [hasStarted, setHasStarted] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
+  const [isLiked, setIsLiked] = useState(false);
   const [streamInfo, setStreamInfo] = useState({
     title: 'Building a P2P streaming app from scratch',
     tags: 'P2P, Decentralized, WebRTC, React, Coding, Open Source',
@@ -112,6 +111,10 @@ export default function Watch() {
     }
   };
 
+  const handleLikeToggle = () => {
+    setIsLiked(!isLiked);
+  };
+
   const handleFollowToggle = () => {
     if (isFollowed) {
       unfollow(id);
@@ -183,11 +186,17 @@ export default function Watch() {
                   <span>{isFollowed ? 'Following' : 'Follow'}</span>
                 </button>
                 <button
-                  className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700"
-                  aria-label="Like stream"
-                  title="Like stream"
+                  onClick={handleLikeToggle}
+                  className={`p-2.5 rounded-lg transition-all border transform active:scale-125 duration-200 ${
+                    isLiked
+                      ? 'bg-red-500/10 border-red-500/50 text-red-500'
+                      : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white border-neutral-700'
+                  }`}
+                  aria-label={isLiked ? "Unlike stream" : "Like stream"}
+                  title={isLiked ? "Unlike stream" : "Like stream"}
+                  aria-pressed={isLiked}
                 >
-                  <ThumbsUp className="w-5 h-5" />
+                  <ThumbsUp className={`w-5 h-5 ${isLiked ? 'fill-current' : ''}`} />
                 </button>
                 <button
                   onClick={handleShare}
