@@ -199,6 +199,34 @@ describe('Watch Page', () => {
     expect(mockUnfollow).toHaveBeenCalledWith('test-stream');
   });
 
+  it('toggles like correctly and emits chat message', async () => {
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={['/watch/test-stream']}>
+          <Routes>
+            <Route path="/watch/:id" element={<Watch />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
+    const likeBtn = screen.getByLabelText(/like stream/i);
+    expect(likeBtn).toHaveAttribute('aria-pressed', 'false');
+
+    await userEvent.click(likeBtn);
+
+    expect(likeBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(likeBtn).toHaveAttribute('aria-label', 'Unlike stream');
+    expect(mockSocket.emit).toHaveBeenCalledWith('chat-message', expect.objectContaining({
+      text: expect.stringContaining('liked the stream!')
+    }));
+
+    // Toggle back
+    await userEvent.click(likeBtn);
+    expect(likeBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(likeBtn).toHaveAttribute('aria-label', 'Like stream');
+  });
+
   it('redirects when stream-ended event is received with redirect', async () => {
     let streamEndedCallback;
     mockSocket.on.mockImplementation((event, cb) => {
