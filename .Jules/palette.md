@@ -67,3 +67,7 @@
 ## 2026-04-01 - Keyboard Visibility for Hover-Based Controls
 **Learning:** UI elements that are only visible on hover (using `group-hover:opacity-100`) are inaccessible to keyboard users unless they also respond to focus. Without a focus-aware visibility trigger, keyboard users will tab into "invisible" interactive elements.
 **Action:** Always pair `group-hover:opacity-100` with `focus-within:opacity-100` on containers that hide interactive controls (like video players or overlay cards) to ensure they are visible when keyboard-focused.
+
+## 2026-04-02 - Interactive Feedback for Persistent State
+**Learning:** For interactive toggle elements like 'Like' buttons, combining tactile visual feedback (e.g., `active:scale-125`) with state-reflecting ARIA attributes (e.g., `aria-pressed`) and dynamic labels ensures that the action feels responsive to both sighted and assistive technology users.
+**Action:** Always implement a combination of visual transitions, stateful coloring, and semantic ARIA updates for persistent binary state toggles to provide a cohesive and accessible UX.

@@ -120,6 +120,31 @@ describe('Watch Page', () => {
     expect(moreButton).toBeInTheDocument();
   });
 
+  it('toggles like functionality and updates UI/ARIA state', async () => {
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={['/watch/test-stream']}>
+          <Routes>
+            <Route path="/watch/:id" element={<Watch />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
+    const likeBtn = screen.getByLabelText(/like stream/i);
+    expect(likeBtn).toHaveAttribute('aria-pressed', 'false');
+
+    await userEvent.click(likeBtn);
+
+    expect(likeBtn).toHaveAttribute('aria-label', 'Unlike stream');
+    expect(likeBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(likeBtn).toHaveClass('text-red-500');
+
+    await userEvent.click(likeBtn);
+    expect(likeBtn).toHaveAttribute('aria-label', 'Like stream');
+    expect(likeBtn).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('fetches stream info on load and sets it', async () => {
     await act(async () => {
       render(
