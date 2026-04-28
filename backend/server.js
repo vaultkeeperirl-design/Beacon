@@ -31,6 +31,12 @@ const io = new Server(server, {
 // Track active streams (where host is present)
 // Map<streamId, { title: string, tags: string, streamer: string }>
 const activeStreams = new Map();
+// ⚡ Performance Optimization: Mirrored collections for O(1) random selection.
+// activeStreamIds is an array of stream IDs for index-based access.
+// activeStreamIdToIndex is a Map for O(1) lookup of a stream's position in the array.
+const activeStreamIds = [];
+const activeStreamIdToIndex = new Map();
+
 // ⚡ Performance Optimization: Track authenticated broadcaster socket IDs per stream for O(1) lookup.
 // Map<streamId, Set<socketId>>
 const broadcasterSessions = new Map();
@@ -50,6 +56,29 @@ const relayerSplitsCache = new Map();
  * @param {string} socketId - The ID of the socket.
  * @param {boolean} add - Whether to add or remove the socket ID.
  */
+/**
+ * Removes a stream from the mirrored collections using the "swap-and-pop" algorithm.
+ * ⚡ Performance Optimization: This ensures O(1) removals while maintaining the array's density
+ * for efficient random selection.
+ * @param {string} streamId - The ID of the stream to remove.
+ */
+const removeActiveStream = (streamId) => {
+  if (!activeStreamIdToIndex.has(streamId)) return;
+
+  const index = activeStreamIdToIndex.get(streamId);
+  const lastIndex = activeStreamIds.length - 1;
+  const lastStreamId = activeStreamIds[lastIndex];
+
+  // Swap with the last element
+  activeStreamIds[index] = lastStreamId;
+  activeStreamIdToIndex.set(lastStreamId, index);
+
+  // Pop the last element
+  activeStreamIds.pop();
+  activeStreamIdToIndex.delete(streamId);
+  activeStreams.delete(streamId);
+};
+
 const updateBroadcasterSession = (streamId, socketId, add) => {
   if (!streamId) return;
   if (add) {
@@ -119,22 +148,16 @@ const cleanupPoll = (streamId, notifyViewers = false) => {
 };
 
 /**
- * Selects a random stream ID from active streams without creating an intermediate array.
- * ⚡ Performance Optimization: This reduces GC pressure and memory usage to O(1) by avoiding
- * Array.from(). While it maintains O(N) time complexity for the traversal, it is
- * significantly more efficient for the Node.js heap in high-concurrency environments.
+ * Selects a random stream ID from active streams.
+ * ⚡ Performance Optimization: This achieves O(1) time complexity by using mirrored collections
+ * (activeStreamIds and activeStreamIdToIndex) to avoid iterating over Map keys.
  * @returns {string|null} A random stream ID, or null if no streams are active.
  */
 const getRandomStreamId = () => {
-  const size = activeStreams.size;
+  const size = activeStreamIds.length;
   if (size === 0) return null;
   const randomIndex = Math.floor(Math.random() * size);
-  let i = 0;
-  for (const id of activeStreams.keys()) {
-    if (i === randomIndex) return id;
-    i++;
-  }
-  return null;
+  return activeStreamIds[randomIndex];
 };
 
 /**
@@ -979,7 +1002,7 @@ io.on('connection', (socket) => {
        // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
        // activeStreams logic: If host leaves, redirect viewers
        if (socket.isAuthenticated && socket.username === prevRoom && activeStreams.has(prevRoom) && !isAnotherBroadcasterActive(prevRoom, socket.id)) {
-          activeStreams.delete(prevRoom);
+          removeActiveStream(prevRoom);
           streamSquads.delete(prevRoom);
           lastAdTrigger.delete(prevRoom);
           relayerSplitsCache.delete(prevRoom);
@@ -1023,6 +1046,12 @@ io.on('connection', (socket) => {
               streamer: socket.username,
               avatar: user ? user.avatar_url : null
             });
+
+            // ⚡ Performance Optimization: Sync mirrored collections
+            if (!activeStreamIdToIndex.has(streamId)) {
+              activeStreamIdToIndex.set(streamId, activeStreamIds.length);
+              activeStreamIds.push(streamId);
+            }
           }
         }
 
@@ -1054,7 +1083,7 @@ io.on('connection', (socket) => {
        // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
        // activeStreams logic: If host leaves, redirect viewers
        if (socket.isAuthenticated && socket.username === room && activeStreams.has(room) && !isAnotherBroadcasterActive(room, socket.id)) {
-          activeStreams.delete(room);
+          removeActiveStream(room);
           streamSquads.delete(room);
           lastAdTrigger.delete(room);
           relayerSplitsCache.delete(room);
@@ -1306,7 +1335,7 @@ io.on('connection', (socket) => {
     if (activeStreams.has(streamId)) {
       const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
 
-      activeStreams.delete(streamId);
+      removeActiveStream(streamId);
       // ⚡ Performance Optimization: Clear broadcaster sessions for raiding stream
       broadcasterSessions.delete(streamId);
       streamSquads.delete(streamId);
@@ -1410,7 +1439,7 @@ io.on('connection', (socket) => {
       // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
       // activeStreams logic: If host leaves, redirect viewers
       if (socket.isAuthenticated && socket.username === streamId && activeStreams.has(streamId) && !isAnotherBroadcasterActive(streamId, socket.id)) {
-          activeStreams.delete(streamId);
+          removeActiveStream(streamId);
           streamSquads.delete(streamId);
           lastAdTrigger.delete(streamId);
           relayerSplitsCache.delete(streamId);
