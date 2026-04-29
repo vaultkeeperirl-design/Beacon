@@ -10,6 +10,7 @@ const net = require('net');
 let mainWindow;
 let backendProcess;
 let backendPort;
+let backendStartingPromise = null;
 let appWindow;
 let isQuitting = false;
 
@@ -94,7 +95,20 @@ function waitForServer(port) {
 
 async function startBackend() {
   if (backendProcess && backendPort) return backendPort;
+  if (backendStartingPromise) return backendStartingPromise;
 
+  backendStartingPromise = (async () => {
+    try {
+      return await _actuallyStartBackend();
+    } finally {
+      backendStartingPromise = null;
+    }
+  })();
+
+  return backendStartingPromise;
+}
+
+async function _actuallyStartBackend() {
   const scriptPath = path.join(installPath, 'server.js');
 
   if (!fs.existsSync(scriptPath)) {
@@ -349,11 +363,10 @@ async function launchStreamingApp(eventSender) {
 
     appWindow.on('closed', () => {
       appWindow = null;
-      if (backendProcess) {
-        backendProcess.kill();
-        backendProcess = null;
-        backendPort = null;
-      }
+      // Note: We deliberately do NOT kill the backendProcess here.
+      // This allows the launcher to act as a persistent P2P node even when
+      // the streaming UI is closed, as long as the launcher itself is running.
+      // The backend is killed in the 'before-quit' event.
       if (mainWindow) {
         mainWindow.webContents.send('app-closed');
       }
