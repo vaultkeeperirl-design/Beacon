@@ -29,6 +29,13 @@ export default function Watch() {
   const { setCurrentStreamId } = useP2PSettings();
   const { follow, unfollow, isFollowing } = useFollowing();
   const { socket } = useSocket();
+  const [isLiked, setIsLiked] = useState(false);
+
+  useEffect(() => {
+    // Reset like state when switching streams
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setIsLiked(false);
+  }, [id]);
 
   useEffect(() => {
     if (!socket) return;
@@ -183,11 +190,15 @@ export default function Watch() {
                   <span>{isFollowed ? 'Following' : 'Follow'}</span>
                 </button>
                 <button
-                  className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700"
-                  aria-label="Like stream"
-                  title="Like stream"
+                  onClick={() => setIsLiked(!isLiked)}
+                  className={`p-2.5 bg-neutral-800 hover:bg-neutral-700 rounded-lg transition-all border border-neutral-700 active:scale-125 ${
+                    isLiked ? 'text-beacon-500 border-beacon-500/50 shadow-[0_0_10px_rgba(249,115,22,0.2)]' : 'text-neutral-400 hover:text-white'
+                  }`}
+                  aria-label={isLiked ? "Unlike stream" : "Like stream"}
+                  aria-pressed={isLiked}
+                  title={isLiked ? "Unlike stream" : "Like stream"}
                 >
-                  <ThumbsUp className="w-5 h-5" />
+                  <ThumbsUp className={`w-5 h-5 ${isLiked ? 'fill-current' : ''}`} />
                 </button>
                 <button
                   onClick={handleShare}
