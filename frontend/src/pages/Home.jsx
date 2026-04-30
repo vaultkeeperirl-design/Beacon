@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import StreamCard from '../components/StreamCard';
 import StreamCardSkeleton from '../components/StreamCardSkeleton';
 import { Flame } from 'lucide-react';
@@ -20,6 +20,13 @@ const MOCK_STREAMS = [
 export default function Home() {
   const [streams, setStreams] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const navigate = useNavigate();
+
+  const handleWatchNow = () => {
+    if (streams.length > 0) {
+      navigate(`/watch/${streams[0].id}`);
+    }
+  };
 
   useEffect(() => {
     const fetchStreams = async () => {
@@ -48,7 +55,10 @@ export default function Home() {
                 <h1 className="text-4xl font-poppins font-extrabold text-white mb-2 leading-tight drop-shadow-md">The Grand Tournament Finals</h1>
                 <p className="text-neutral-300 mb-6 line-clamp-2 text-lg drop-shadow-sm">Watch the top players compete for the championship title in this epic showdown. Powered by decentralized streaming nodes.</p>
                 <div className="flex gap-4">
-                  <button className="bg-white text-black hover:bg-neutral-200 px-6 py-3 rounded-lg font-bold transition-all hover:scale-105 shadow-lg shadow-white/10 active:scale-95">
+                  <button
+                    onClick={handleWatchNow}
+                    className="bg-white text-black hover:bg-neutral-200 px-6 py-3 rounded-lg font-bold transition-all hover:scale-105 shadow-lg shadow-white/10 active:scale-95"
+                  >
                      Watch Now
                   </button>
                   <Link to="/browse" className="bg-neutral-900/80 backdrop-blur-sm text-white border border-neutral-700 hover:bg-neutral-800 px-6 py-3 rounded-lg font-bold transition-all hover:border-neutral-500 flex items-center justify-center">
