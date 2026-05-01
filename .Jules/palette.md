@@ -67,3 +67,7 @@
 ## 2026-04-01 - Keyboard Visibility for Hover-Based Controls
 **Learning:** UI elements that are only visible on hover (using `group-hover:opacity-100`) are inaccessible to keyboard users unless they also respond to focus. Without a focus-aware visibility trigger, keyboard users will tab into "invisible" interactive elements.
 **Action:** Always pair `group-hover:opacity-100` with `focus-within:opacity-100` on containers that hide interactive controls (like video players or overlay cards) to ensure they are visible when keyboard-focused.
+
+## 2026-04-05 - Tactile Feedback and State Synchronization
+**Learning:** For toggle actions like 'Like', combining a tactile animation (e.g., `active:scale-125`) with dynamic ARIA attributes (`aria-pressed`, `aria-label`) provides a high-quality interactive experience. Additionally, when using route-driven pages, ensuring local interaction state (like `isLiked`) is synchronized with route changes prevents state leakage between different items (e.g., liking one stream and seeing it liked on the next).
+**Action:** Always pair functional toggles with tactile CSS transitions and ensure state is reset or synchronized when the primary entity of the page (like a stream ID) changes.
