@@ -246,7 +246,10 @@ const distributeCreditsToStream = (streamId, amount, tipper = null) => {
           if (accountName) node.accountName = accountName; // Cache for next time
         }
 
-        if (!node.isBroadcaster && accountName && node.metrics && node.metrics.uploadMbps > 0) {
+        // 🌉 Bridge: Only reward nodes that are actually relaying (have children)
+        // AND have a valid path to the broadcaster (preventing islanded rewards).
+        if (!node.isBroadcaster && accountName && node.metrics && node.metrics.uploadMbps > 0 &&
+            node.children.size > 0 && hasPathToBroadcaster(mesh, socketId)) {
           const bandwidth = node.metrics.uploadMbps;
           relayerContributions.set(accountName, (relayerContributions.get(accountName) || 0) + bandwidth);
           totalRelayBandwidth += bandwidth;
@@ -1125,20 +1128,29 @@ io.on('connection', (socket) => {
     // 🛡️ SECURITY: Only authenticated nodes earn credits
     // Credit Economy Calculation
     if (socket.isAuthenticated && socket.accountName && uploadMbps > 0) {
-      // Security: Cap uploadMbps to realistic maximum (100 Mbps) to prevent infinite credit exploits
-      const validUploadMbps = Math.min(Number(uploadMbps) || 0, 100);
-      const earnedCredits = validUploadMbps * 0.01; // Match frontend logic
+      // 🌉 Bridge: Contribution & Path Verification
+      // Only reward nodes that are actually relaying (have children) AND have a path to the broadcaster.
+      // This prevents "leaf nodes" (who only consume) and "islanded nodes" (isolated from source)
+      // from earning passive relay credits.
+      const mesh = streamMeshTopology.get(streamId);
+      const node = mesh?.get(socket.id);
 
-      // ⚡ Performance Optimization:
-      // Use specialized single-user transaction to avoid 'squad' and 'updates' array allocations.
-      // This significantly reduces GC pressure for this high-frequency (2s) event.
-      try {
-        const row = updateSingleUserCreditsTx(socket.accountName, earnedCredits);
-        if (row) {
-          io.to(`user:${socket.accountName}`).emit('wallet-update', { balance: row.credits });
+      if (node && node.children.size > 0 && hasPathToBroadcaster(mesh, socket.id)) {
+        // Security: Cap uploadMbps to realistic maximum (100 Mbps) to prevent infinite credit exploits
+        const validUploadMbps = Math.min(Number(uploadMbps) || 0, 100);
+        const earnedCredits = validUploadMbps * 0.01; // Match frontend logic
+
+        // ⚡ Performance Optimization:
+        // Use specialized single-user transaction to avoid 'squad' and 'updates' array allocations.
+        // This significantly reduces GC pressure for this high-frequency (2s) event.
+        try {
+          const row = updateSingleUserCreditsTx(socket.accountName, earnedCredits);
+          if (row) {
+            io.to(`user:${socket.accountName}`).emit('wallet-update', { balance: row.credits });
+          }
+        } catch (err) {
+          console.error('[Metrics] Failed to update credits:', err);
         }
-      } catch (err) {
-        console.error('[Metrics] Failed to update credits:', err);
       }
     }
 
@@ -1471,6 +1483,7 @@ module.exports = {
   streamSquads,
   broadcasterSessions,
   updateBroadcasterSession,
+  streamMeshTopology,
   JWT_SECRET,
   isAnotherBroadcasterActive
 };

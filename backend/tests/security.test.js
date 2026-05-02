@@ -1,7 +1,7 @@
 const { createServer } = require("http");
 const { Server } = require("socket.io");
 const Client = require("socket.io-client");
-const { server, io } = require("../server");
+const { server, io, streamMeshTopology } = require("../server");
 
 describe("Backend Security", () => {
   let clientSocket;
@@ -196,6 +196,20 @@ describe("Backend Security", () => {
         // Ignore if exists
     }
 
+    // ⚡ Forge Fix: Manually setup mesh to satisfy new contribution checks
+    const mesh = streamMeshTopology.get(streamId);
+    if (mesh) {
+        const node = mesh.get(clientSocket.id);
+        if (node) {
+            node.isBroadcaster = false;
+            node.children.add("dummy-child"); // Satisfy contribution check
+            // Path check: Broadcaster is the room owner in server.js
+            // But here streamId is "stream-credits". Let's mock a broadcaster.
+            mesh.set("dummy-broadcaster", { isBroadcaster: true, children: new Set([clientSocket.id]) });
+            node.parent = "dummy-broadcaster";
+        }
+    }
+
     // Listen for wallet updates
     const walletPromise = waitFor(clientSocket, "wallet-update");
 
@@ -231,6 +245,17 @@ describe("Backend Security", () => {
         db.prepare("INSERT INTO Users (username, password_hash, credits) VALUES ('SpammerNode', 'hash', 0)").run();
     } catch (e) {
         // Ignore if exists
+    }
+
+    // ⚡ Forge Fix: Manually setup mesh to satisfy new contribution checks
+    const mesh = streamMeshTopology.get(streamId);
+    if (mesh) {
+        const node = mesh.get(clientSocket.id);
+        if (node) {
+            node.children.add("dummy-child");
+            mesh.set("dummy-broadcaster", { isBroadcaster: true, children: new Set([clientSocket.id]) });
+            node.parent = "dummy-broadcaster";
+        }
     }
 
     let walletUpdateCount = 0;

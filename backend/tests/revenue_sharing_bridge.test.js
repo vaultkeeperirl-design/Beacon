@@ -1,6 +1,6 @@
 const Client = require("socket.io-client");
 const request = require('supertest');
-const { server, io, JWT_SECRET } = require("../server");
+const { server, io, JWT_SECRET, streamMeshTopology } = require("../server");
 const db = require('../db');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
@@ -50,61 +50,74 @@ describe("Revenue Sharing Bridge: Proportional & Sybil-resistant", () => {
     const relayer1Socket = Client(`http://localhost:${port}`);
     const relayer1SocketTab2 = Client(`http://localhost:${port}`); // Same user, second tab
     const relayer2Socket = Client(`http://localhost:${port}`);
+    const leafSocket = Client(`http://localhost:${port}`);
 
     let readyCount = 0;
     const checkReady = () => {
       readyCount++;
-      if (readyCount === 4) {
-        // Report metrics
-        // Relayer 1: Tab 1 (10 Mbps) + Tab 2 (10 Mbps) = 20 Mbps total
-        // Relayer 2: 60 Mbps total
-        // Total Relay Bandwidth: 80 Mbps
-        // Relayer 1 Share: 25% of relay portion
-        // Relayer 2 Share: 75% of relay portion
+      if (readyCount === 5) {
+        // Ensure relayer1 and relayer2 have children and path to broadcaster
+        setTimeout(() => {
+          const mesh = streamMeshTopology.get(streamId);
+          const broadcasterId = broadcasterSocket.id;
+          const r1Id = relayer1Socket.id;
+          const r1T2Id = relayer1SocketTab2.id;
+          const r2Id = relayer2Socket.id;
+          const leafId = leafSocket.id;
 
-        relayer1Socket.emit("metrics-report", { streamId, latency: 50, uploadMbps: 10 });
-        relayer1SocketTab2.emit("metrics-report", { streamId, latency: 50, uploadMbps: 10 });
-        relayer2Socket.emit("metrics-report", { streamId, latency: 50, uploadMbps: 60 });
+          // ⚡ Force mesh topology for precise testing
+          // broadcaster -> r1, r2
+          // r1 -> r1T2
+          // r1T2 -> leaf
+          // r2 -> leaf (manually shared for test logic)
 
-        setTimeout(async () => {
-          try {
-            // Send Tip: 100 CR
-            // Relay portion (20%): 20 CR
-            // Squad portion (80%): 80 CR (Host gets 100% of squad)
+          mesh.get(r1Id).parent = broadcasterId;
+          mesh.get(r2Id).parent = broadcasterId;
+          mesh.get(r1T2Id).parent = r1Id;
+          mesh.get(leafId).parent = r1T2Id; // Leaf under Tab 2
 
-            const res = await request(server)
-              .post('/api/tip')
-              .set('Authorization', `Bearer ${tipperToken}`)
-              .send({ streamId, amount: 100 });
+          mesh.get(broadcasterId).children.add(r1Id);
+          mesh.get(broadcasterId).children.add(r2Id);
+          mesh.get(r1Id).children.add(r1T2Id);
+          mesh.get(r1T2Id).children.add(leafId); // Tab 2 has child
+          mesh.get(r2Id).children.add(leafId); // r2 has child
 
-            expect(res.statusCode).toBe(200);
+          // Report metrics
+          relayer1Socket.emit("metrics-report", { streamId, latency: 50, uploadMbps: 10 });
+          relayer1SocketTab2.emit("metrics-report", { streamId, latency: 50, uploadMbps: 10 });
+          relayer2Socket.emit("metrics-report", { streamId, latency: 50, uploadMbps: 60 });
 
-            setTimeout(() => {
-              const hostCredits = db.prepare('SELECT credits FROM Users WHERE username = ?').get(broadcasterUser).credits;
-              const r1Credits = db.prepare('SELECT credits FROM Users WHERE username = ?').get(relayer1User).credits;
-              const r2Credits = db.prepare('SELECT credits FROM Users WHERE username = ?').get(relayer2User).credits;
+          setTimeout(async () => {
+            try {
+              // Send Tip: 100 CR
+              const res = await request(server)
+                .post('/api/tip')
+                .set('Authorization', `Bearer ${tipperToken}`)
+                .send({ streamId, amount: 100 });
 
-              // Host: 80 CR
-              expect(hostCredits).toBeCloseTo(80.0);
+              expect(res.statusCode).toBe(200);
 
-              // Relayer 1: 25% of 20 CR = 5 CR
-              // Plus metrics-report rewards: 0.1 (tab1) + 0.1 (tab2) = 0.2
-              expect(r1Credits).toBeCloseTo(5.2);
+              setTimeout(() => {
+                const hostCredits = db.prepare('SELECT credits FROM Users WHERE username = ?').get(broadcasterUser).credits;
+                const r1Credits = db.prepare('SELECT credits FROM Users WHERE username = ?').get(relayer1User).credits;
+                const r2Credits = db.prepare('SELECT credits FROM Users WHERE username = ?').get(relayer2User).credits;
 
-              // Relayer 2: 75% of 20 CR = 15 CR
-              // Plus metrics-report reward: 0.6
-              expect(r2Credits).toBeCloseTo(15.6);
+                expect(hostCredits).toBeCloseTo(80.0);
+                expect(r1Credits).toBeCloseTo(5.2);
+                expect(r2Credits).toBeCloseTo(15.6);
 
-              broadcasterSocket.close();
-              relayer1Socket.close();
-              relayer1SocketTab2.close();
-              relayer2Socket.close();
-              done();
-            }, 500);
-          } catch (err) {
-            done(err);
-          }
-        }, 500);
+                broadcasterSocket.close();
+                relayer1Socket.close();
+                relayer1SocketTab2.close();
+                relayer2Socket.close();
+                leafSocket.close();
+                done();
+              }, 500);
+            } catch (err) {
+              done(err);
+            }
+          }, 500);
+        }, 200);
       }
     };
 
@@ -128,5 +141,9 @@ describe("Revenue Sharing Bridge: Proportional & Sybil-resistant", () => {
       relayer2Socket.emit("join-stream", { streamId, username: relayer2User });
       checkReady();
     });
-  }, 10000);
+    leafSocket.on("connect", () => {
+      leafSocket.emit("join-stream", { streamId, username: 'leaf_viewer' });
+      checkReady();
+    });
+  }, 15000);
 });

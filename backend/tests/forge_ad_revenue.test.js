@@ -1,50 +1,41 @@
 const Client = require("socket.io-client");
 const request = require('supertest');
-const { server, io, JWT_SECRET } = require("../server");
+const { server, io, JWT_SECRET, streamMeshTopology } = require("../server");
 const db = require('../db');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
 describe("Relay Revenue Split (Forge Implementation)", () => {
   let port;
-  let broadcasterSocket, relayerSocket, squadSocket;
-  let broadcasterToken, relayerToken, squadToken;
-  let broadcasterUser, relayerUser, squadUser;
+  let broadcasterSocket, relayerSocket, squadSocket, leafSocket;
+  let broadcasterToken, relayerToken, squadToken, leafToken;
+  let broadcasterUser, relayerUser, squadUser, leafUser;
 
   beforeAll(async () => {
     const timestamp = Date.now();
     broadcasterUser = `host_${timestamp}`;
     relayerUser = `relayer_${timestamp}`;
     squadUser = `squad_${timestamp}`;
+    leafUser = `leaf_${timestamp}`;
 
     const salt = await bcrypt.genSalt(10);
     const hash = await bcrypt.hash('password123', salt);
 
     const insertStmt = db.prepare('INSERT OR IGNORE INTO Users (username, password_hash, credits) VALUES (?, ?, ?)');
-    const hostInfo = insertStmt.run(broadcasterUser, hash, 0.0);
-    const relayerInfo = insertStmt.run(relayerUser, hash, 0.0);
-    const squadInfo = insertStmt.run(squadUser, hash, 0.0);
+    insertStmt.run(broadcasterUser, hash, 0.0);
+    insertStmt.run(relayerUser, hash, 0.0);
+    insertStmt.run(squadUser, hash, 0.0);
+    insertStmt.run(leafUser, hash, 0.0);
 
-    let hostId = hostInfo.lastInsertRowid;
-    let relayerId = relayerInfo.lastInsertRowid;
-    let squadId = squadInfo.lastInsertRowid;
-
-    if (hostInfo.changes === 0) {
-      db.prepare('UPDATE Users SET credits = 0.0 WHERE username = ?').run(broadcasterUser);
-      hostId = db.prepare('SELECT id FROM Users WHERE username = ?').get(broadcasterUser).id;
-    }
-    if (relayerInfo.changes === 0) {
-      db.prepare('UPDATE Users SET credits = 0.0 WHERE username = ?').run(relayerUser);
-      relayerId = db.prepare('SELECT id FROM Users WHERE username = ?').get(relayerUser).id;
-    }
-    if (squadInfo.changes === 0) {
-      db.prepare('UPDATE Users SET credits = 0.0 WHERE username = ?').run(squadUser);
-      squadId = db.prepare('SELECT id FROM Users WHERE username = ?').get(squadUser).id;
-    }
+    const hostId = db.prepare('SELECT id FROM Users WHERE username = ?').get(broadcasterUser).id;
+    const relayerId = db.prepare('SELECT id FROM Users WHERE username = ?').get(relayerUser).id;
+    const squadId = db.prepare('SELECT id FROM Users WHERE username = ?').get(squadUser).id;
+    const leafId = db.prepare('SELECT id FROM Users WHERE username = ?').get(leafUser).id;
 
     broadcasterToken = jwt.sign({ id: hostId, username: broadcasterUser }, JWT_SECRET, { expiresIn: '1h' });
     relayerToken = jwt.sign({ id: relayerId, username: relayerUser }, JWT_SECRET, { expiresIn: '1h' });
     squadToken = jwt.sign({ id: squadId, username: squadUser }, JWT_SECRET, { expiresIn: '1h' });
+    leafToken = jwt.sign({ id: leafId, username: leafUser }, JWT_SECRET, { expiresIn: '1h' });
 
     return new Promise((resolve) => {
       server.listen(0, () => {
@@ -63,55 +54,66 @@ describe("Relay Revenue Split (Forge Implementation)", () => {
     if (broadcasterSocket) broadcasterSocket.close();
     if (relayerSocket) relayerSocket.close();
     if (squadSocket) squadSocket.close();
+    if (leafSocket) leafSocket.close();
   });
 
   test("Should distribute 20% of ad revenue to active relayers and 80% to squad", (done) => {
     const streamId = broadcasterUser;
 
-    // 1. Connect all parties
     broadcasterSocket = Client(`http://localhost:${port}`);
     relayerSocket = Client(`http://localhost:${port}`);
     squadSocket = Client(`http://localhost:${port}`);
+    leafSocket = Client(`http://localhost:${port}`);
 
-    let hostReady = false;
-    let relayerReady = false;
-
-    const checkReady = async () => {
-      if (hostReady && relayerReady) {
-        // Wait a bit to ensure room count is updated in Socket.io
+    let readyCount = 0;
+    const checkReady = () => {
+      readyCount++;
+      if (readyCount === 4) {
         setTimeout(async () => {
-          // Trigger Ad Break
-          try {
-            // viewersCount should be 3 (broadcaster + relayer + squad member)
-            // revenue = 3 * 0.5 = 1.5 CR
-            // 20% (0.3 CR) to relayers (1 relayer)
-            // 80% (1.2 CR) to squad (host 50%, squad 50%)
+          // ⚡ Manually setup mesh to ensure relayer qualifies
+          const mesh = streamMeshTopology.get(streamId);
+          const broadcasterNode = mesh.get(broadcasterSocket.id);
+          const relayerNode = mesh.get(relayerSocket.id);
+          const leafNode = mesh.get(leafSocket.id);
 
-            const res = await request(server)
-              .post('/api/ads/trigger')
-              .set('Authorization', `Bearer ${broadcasterToken}`)
-              .send({ streamId });
+          relayerNode.parent = broadcasterSocket.id;
+          broadcasterNode.children.add(relayerSocket.id);
 
-            expect(res.statusCode).toBe(200);
-            expect(res.body.revenue).toBe(1.5);
+          leafNode.parent = relayerSocket.id;
+          relayerNode.children.add(leafSocket.id);
 
-          // Wait for DB updates
-          setTimeout(() => {
-            const hostCredits = db.prepare('SELECT credits FROM Users WHERE username = ?').get(broadcasterUser).credits;
-            const squadCredits = db.prepare('SELECT credits FROM Users WHERE username = ?').get(squadUser).credits;
-            const relayerCredits = db.prepare('SELECT credits FROM Users WHERE username = ?').get(relayerUser).credits;
+          // Report metrics for relayer
+          relayerSocket.emit("metrics-report", { streamId, latency: 50, uploadMbps: 10 });
 
-            // Host: 1.2 * 0.5 = 0.6
-            // Squad: 1.2 * 0.5 = 0.6
-            // Relayer: 0.3 + 0.1 (from metrics-report)
-            expect(hostCredits).toBeCloseTo(0.6);
-            expect(squadCredits).toBeCloseTo(0.6);
-            expect(relayerCredits).toBeCloseTo(0.4);
-            done();
+          setTimeout(async () => {
+            try {
+              // viewersCount = 4 (host, relayer, squad, leaf)
+              // revenue = 4 * 0.5 = 2.0 CR
+              // 20% (0.4 CR) to relayers (1 relayer)
+              // 80% (1.6 CR) to squad (host 50%, squad 50%) -> 0.8 each
+
+              const res = await request(server)
+                .post('/api/ads/trigger')
+                .set('Authorization', `Bearer ${broadcasterToken}`)
+                .send({ streamId });
+
+              expect(res.statusCode).toBe(200);
+              expect(res.body.revenue).toBe(2.0);
+
+              setTimeout(() => {
+                const hostCredits = db.prepare('SELECT credits FROM Users WHERE username = ?').get(broadcasterUser).credits;
+                const squadCredits = db.prepare('SELECT credits FROM Users WHERE username = ?').get(squadUser).credits;
+                const relayerCredits = db.prepare('SELECT credits FROM Users WHERE username = ?').get(relayerUser).credits;
+
+                expect(hostCredits).toBeCloseTo(0.8);
+                expect(squadCredits).toBeCloseTo(0.8);
+                expect(relayerCredits).toBeCloseTo(0.5); // 0.4 ad + 0.1 metrics
+                done();
+              }, 500);
+            } catch (err) {
+              done(err);
+            }
           }, 500);
-          } catch (err) {
-            done(err);
-          }
         }, 500);
       }
     };
@@ -119,8 +121,6 @@ describe("Relay Revenue Split (Forge Implementation)", () => {
     broadcasterSocket.on("connect", () => {
       broadcasterSocket.emit("register-auth", { token: broadcasterToken });
       broadcasterSocket.emit("join-stream", { streamId, username: broadcasterUser });
-
-      // Set squad: Host 50%, Squad 50%
       broadcasterSocket.emit("update-squad", {
         streamId,
         squad: [
@@ -128,30 +128,24 @@ describe("Relay Revenue Split (Forge Implementation)", () => {
           { name: squadUser, split: 50 }
         ]
       });
-
-      hostReady = true;
       checkReady();
     });
 
     relayerSocket.on("connect", () => {
       relayerSocket.emit("register-auth", { token: relayerToken });
       relayerSocket.emit("join-stream", { streamId, username: relayerUser });
-
-      // Report metrics to be considered an active relayer
-      // Note: 10Mbps * 0.01 = 0.1 credits earned from metrics-report alone
-      relayerSocket.emit("metrics-report", {
-        streamId,
-        latency: 50,
-        uploadMbps: 10
-      });
-
-      relayerReady = true;
       checkReady();
     });
 
     squadSocket.on("connect", () => {
-        squadSocket.emit("register-auth", { token: squadToken });
-        squadSocket.emit("join-stream", { streamId, username: squadUser });
+      squadSocket.emit("register-auth", { token: squadToken });
+      squadSocket.emit("join-stream", { streamId, username: squadUser });
+      checkReady();
     });
-  }, 10000);
+
+    leafSocket.on("connect", () => {
+      leafSocket.emit("join-stream", { streamId, username: leafUser });
+      checkReady();
+    });
+  }, 15000);
 });
