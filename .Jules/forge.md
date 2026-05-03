@@ -9,3 +9,9 @@
 **Learning:** Raid functionality in a streaming platform requires cross-room synchronization. Validating target stream existence in the `activeStreams` Map prevents "dead-end" raids. Calculating viewer counts via `io.sockets.adapter.rooms.get(streamId)?.size` allows for meaningful system announcements in the target stream's chat, enhancing the social connectivity of the platform.
 
 **Action:** Always validate target room state and notify the recipient when implementing features that move or redirect users between rooms or streams.
+
+## 2026-05-03 - O(1) Stream Management & Index-Based Pagination
+
+**Learning:** In a high-concurrency streaming backend, iterating over a `Map` of active streams to pick a random one or to paginate results becomes a bottleneck ($O(N)$). Implementing a mirrored array (`activeStreamIds`) alongside an index Map (`activeStreamIdToIndex`) allows for true $O(1)$ random selection and $O(1)$ deletion using the "swap-with-last" technique. This also enables index-based pagination for the REST API, reducing time complexity from $O(offset + limit)$ to $O(limit)$.
+
+**Action:** Use mirrored collections and the "swap-with-last" pattern when you need efficient random access and removal from a set of active resources.
