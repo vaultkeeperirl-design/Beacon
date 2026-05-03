@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import axios from 'axios';
-import { UserPlus, UserCheck, MessageSquare, Share2, MoreHorizontal, Video, Calendar, Info, Clock, Heart } from 'lucide-react';
+import { UserPlus, UserCheck, MessageSquare, Share2, MoreHorizontal, Video, Calendar, Info, Clock, Heart, Check } from 'lucide-react';
 import { useP2PSettings } from '../context/P2PContext';
 import { useFollowing } from '../context/FollowingContext';
 import StreamCard from '../components/StreamCard';
@@ -12,10 +12,26 @@ export default function Channel() {
   const { username: currentUsername } = useP2PSettings();
   const { follow, unfollow, isFollowing: checkIsFollowing } = useFollowing();
   const [activeTab, setActiveTab] = useState('home');
+  const [isCopied, setIsCopied] = useState(false);
   const [channelData, setChannelData] = useState(null);
 
   const isOwnProfile = currentUsername === username;
   const isFollowed = checkIsFollowing(username);
+
+  useEffect(() => {
+    let timeout;
+    if (isCopied) {
+      timeout = setTimeout(() => setIsCopied(false), 2000);
+    }
+    return () => clearTimeout(timeout);
+  }, [isCopied]);
+
+  const handleShare = () => {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(window.location.href);
+      setIsCopied(true);
+    }
+  };
 
   const handleFollowToggle = () => {
     if (isFollowed) {
@@ -95,7 +111,12 @@ export default function Channel() {
             <div className="flex items-center gap-2 mb-1">
               <h1 className="text-3xl font-poppins font-bold text-white truncate">{channelData.displayName}</h1>
               {/* Verified Badge Mock */}
-              <div className="bg-beacon-500 text-white p-0.5 rounded-full">
+              <div
+                className="bg-beacon-500 text-white p-0.5 rounded-full"
+                role="img"
+                aria-label="Verified Channel"
+                title="Verified Channel"
+              >
                 <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                 </svg>
@@ -131,21 +152,33 @@ export default function Channel() {
                 </button>
              )}
 
-             <button className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700">
-               <Share2 className="w-5 h-5" />
+             <button
+               onClick={handleShare}
+               className={`p-2.5 bg-neutral-800 hover:bg-neutral-700 rounded-lg transition-all border border-neutral-700 ${isCopied ? 'text-beacon-500 border-beacon-500/50' : 'text-neutral-400 hover:text-white'}`}
+               aria-label={isCopied ? "Copied!" : "Share channel"}
+               title={isCopied ? "Copied!" : "Share channel"}
+             >
+               {isCopied ? <Check className="w-5 h-5" /> : <Share2 className="w-5 h-5" />}
              </button>
-             <button className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700">
+             <button
+               className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700"
+               aria-label="More options"
+               title="More options"
+             >
                <MoreHorizontal className="w-5 h-5" />
              </button>
           </div>
         </div>
 
         {/* Tabs */}
-        <div className="flex items-center gap-8 border-b border-neutral-800 mb-8 overflow-x-auto">
+        <div className="flex items-center gap-8 border-b border-neutral-800 mb-8 overflow-x-auto" role="tablist">
           {['home', 'about', 'schedule', 'videos', 'clips'].map((tab) => (
              <button
                key={tab}
                onClick={() => setActiveTab(tab)}
+               role="tab"
+               aria-selected={activeTab === tab}
+               aria-controls={`${tab}-panel`}
                className={`pb-4 px-2 font-medium text-sm capitalize transition-colors relative whitespace-nowrap ${
                  activeTab === tab
                  ? 'text-beacon-500'
@@ -163,7 +196,7 @@ export default function Channel() {
         {/* Tab Content */}
         <div className="pb-12">
            {activeTab === 'home' && (
-             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+             <div id="home-panel" role="tabpanel" className="grid grid-cols-1 lg:grid-cols-3 gap-8">
                 <div className="lg:col-span-2 space-y-8">
                    {/* Featured / Recent Stream */}
                    <section>
@@ -208,7 +241,7 @@ export default function Channel() {
            )}
 
            {activeTab === 'videos' && (
-             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+             <div id="videos-panel" role="tabpanel" className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
                {MOCK_VIDEOS.map(video => (
                  <StreamCard key={video.id} {...video} streamer={channelData.displayName} />
                ))}
@@ -219,7 +252,7 @@ export default function Channel() {
            )}
 
            {activeTab === 'about' && (
-             <div className="max-w-2xl">
+             <div id="about-panel" role="tabpanel" className="max-w-2xl">
                 <div className="bg-neutral-900/50 border border-neutral-800 rounded-xl p-8">
                   <h2 className="text-2xl font-bold text-white mb-6">About the Streamer</h2>
                   <div className="prose prose-invert max-w-none">
@@ -244,11 +277,21 @@ export default function Channel() {
            )}
 
            {activeTab === 'schedule' && (
-              <div className="bg-neutral-900/50 border border-neutral-800 rounded-xl p-8 flex flex-col items-center justify-center text-center py-20">
+              <div id="schedule-panel" role="tabpanel" className="bg-neutral-900/50 border border-neutral-800 rounded-xl p-8 flex flex-col items-center justify-center text-center py-20">
                  <Calendar className="w-16 h-16 text-neutral-700 mb-4" />
                  <h3 className="text-xl font-bold text-white mb-2">Schedule Coming Soon</h3>
                  <p className="text-neutral-400 max-w-md">
                    {channelData.displayName} hasn't posted a stream schedule yet. Turn on notifications to know when they go live!
+                 </p>
+              </div>
+           )}
+
+           {activeTab === 'clips' && (
+              <div id="clips-panel" role="tabpanel" className="bg-neutral-900/50 border border-neutral-800 rounded-xl p-8 flex flex-col items-center justify-center text-center py-20">
+                 <Video className="w-16 h-16 text-neutral-700 mb-4" />
+                 <h3 className="text-xl font-bold text-white mb-2">No Clips Found</h3>
+                 <p className="text-neutral-400 max-w-md">
+                   This channel doesn't have any clips yet. Clips are short highlights created by the community.
                  </p>
               </div>
            )}
