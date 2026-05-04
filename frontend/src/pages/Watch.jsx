@@ -19,6 +19,7 @@ export default function Watch() {
   const { username } = useP2PSettings();
   const [hasStarted, setHasStarted] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
+  const [isLiked, setIsLiked] = useState(false);
   const [streamInfo, setStreamInfo] = useState({
     title: 'Building a P2P streaming app from scratch',
     tags: 'P2P, Decentralized, WebRTC, React, Coding, Open Source',
@@ -58,10 +59,13 @@ export default function Watch() {
 
   useEffect(() => {
     if (id) {
-       setCurrentStreamId(id);
+      setCurrentStreamId(id);
+      // Reset like state when switching streams
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setIsLiked(false);
     }
     return () => {
-       setCurrentStreamId(null);
+      setCurrentStreamId(null);
     };
   }, [id, setCurrentStreamId]);
 
@@ -127,6 +131,10 @@ export default function Watch() {
     }
   };
 
+  const handleLikeToggle = () => {
+    setIsLiked(!isLiked);
+  };
+
   return (
     <div className="flex flex-col lg:flex-row gap-6 h-[calc(100vh-64px)] overflow-hidden">
       <div className="flex-1 flex flex-col h-full overflow-y-auto lg:overflow-hidden pb-20 lg:pb-0 pr-0 lg:pr-80">
@@ -183,11 +191,14 @@ export default function Watch() {
                   <span>{isFollowed ? 'Following' : 'Follow'}</span>
                 </button>
                 <button
-                  className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700"
-                  aria-label="Like stream"
-                  title="Like stream"
+                  onClick={handleLikeToggle}
+                  className={`p-2.5 bg-neutral-800 hover:bg-neutral-700 rounded-lg transition-all border border-neutral-700 active:scale-110 ${
+                    isLiked ? 'text-beacon-500 border-beacon-500/50' : 'text-neutral-400 hover:text-white'
+                  }`}
+                  aria-label={isLiked ? "Unlike stream" : "Like stream"}
+                  title={isLiked ? "Unlike" : "Like"}
                 >
-                  <ThumbsUp className="w-5 h-5" />
+                  <ThumbsUp className={`w-5 h-5 ${isLiked ? 'fill-current' : ''}`} />
                 </button>
                 <button
                   onClick={handleShare}
