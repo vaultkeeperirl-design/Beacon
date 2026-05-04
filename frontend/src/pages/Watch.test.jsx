@@ -250,4 +250,32 @@ describe('Watch Page', () => {
 
     expect(mockNavigate).toHaveBeenCalledWith('/');
   });
+
+  it('toggles like state and updates aria-label', async () => {
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={['/watch/test-stream']}>
+          <Routes>
+            <Route path="/watch/:id" element={<Watch />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
+    const likeButton = screen.getByLabelText(/like stream/i);
+    expect(likeButton).toBeInTheDocument();
+    expect(likeButton.querySelector('svg')).not.toHaveClass('fill-current');
+
+    // Toggle Like
+    await userEvent.click(likeButton);
+
+    const unlikeButton = screen.getByLabelText(/unlike stream/i);
+    expect(unlikeButton).toBeInTheDocument();
+    expect(unlikeButton.querySelector('svg')).toHaveClass('fill-current');
+
+    // Toggle Back
+    await userEvent.click(unlikeButton);
+    expect(screen.getByLabelText(/like stream/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/unlike stream/i)).not.toBeInTheDocument();
+  });
 });
