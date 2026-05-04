@@ -120,6 +120,35 @@ describe('Watch Page', () => {
     expect(moreButton).toBeInTheDocument();
   });
 
+  it('toggles like correctly', async () => {
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={['/watch/test-stream']}>
+          <Routes>
+            <Route path="/watch/:id" element={<Watch />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
+    const likeBtn = screen.getByLabelText(/like stream/i);
+    expect(likeBtn).toBeInTheDocument();
+
+    // Initial state: not liked
+    const thumbIcon = likeBtn.querySelector('svg');
+    expect(thumbIcon).not.toHaveClass('fill-current');
+
+    // Click to like
+    await userEvent.click(likeBtn);
+    expect(screen.getByLabelText(/unlike stream/i)).toBeInTheDocument();
+    expect(thumbIcon).toHaveClass('fill-current');
+
+    // Click to unlike
+    await userEvent.click(likeBtn);
+    expect(screen.getByLabelText(/like stream/i)).toBeInTheDocument();
+    expect(thumbIcon).not.toHaveClass('fill-current');
+  });
+
   it('fetches stream info on load and sets it', async () => {
     await act(async () => {
       render(
