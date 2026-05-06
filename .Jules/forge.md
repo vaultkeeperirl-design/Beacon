@@ -9,3 +9,9 @@
 **Learning:** Raid functionality in a streaming platform requires cross-room synchronization. Validating target stream existence in the `activeStreams` Map prevents "dead-end" raids. Calculating viewer counts via `io.sockets.adapter.rooms.get(streamId)?.size` allows for meaningful system announcements in the target stream's chat, enhancing the social connectivity of the platform.
 
 **Action:** Always validate target room state and notify the recipient when implementing features that move or redirect users between rooms or streams.
+
+## 2025-05-15 - Mirrored Collections for O(1) Stream Management
+
+**Learning:** Managing high-concurrency state collections like active streams using a simple Map results in O(N) performance for random selection (sampling) and O(N) for removals if converted to an array. Implementing a mirrored collection pattern (Array + Map) allows for O(1) random selection by index and O(1) removal using the "swap-with-last" technique, which eliminates (N)$ overhead and reduces GC pressure.
+
+**Action:** When implementing state that requires both random access and frequent removals, always use mirrored collections with swap-with-last to maintain O(1) performance and architectural scalability.
