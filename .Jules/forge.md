@@ -9,3 +9,9 @@
 **Learning:** Raid functionality in a streaming platform requires cross-room synchronization. Validating target stream existence in the `activeStreams` Map prevents "dead-end" raids. Calculating viewer counts via `io.sockets.adapter.rooms.get(streamId)?.size` allows for meaningful system announcements in the target stream's chat, enhancing the social connectivity of the platform.
 
 **Action:** Always validate target room state and notify the recipient when implementing features that move or redirect users between rooms or streams.
+
+## 2024-05-23 - O(1) Random Selection with Mirrored Collections
+
+**Learning:** To achieve true O(1) random selection in Node.js while maintaining O(1) deletion, a mirrored array of IDs must be used alongside the primary data Map. Removal from the array is performed using the "swap-with-last" technique: replace the element at the target index with the last element of the array, update its new index in the lookup Map, and then pop the last element.
+
+**Action:** Use centralized lifecycle helpers like `registerStream` and `terminateStream` to maintain synchronization across mirrored collections and ensure consistent cleanup of related metadata (polls, squads, etc.).
