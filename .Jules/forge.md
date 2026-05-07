@@ -9,3 +9,9 @@
 **Learning:** Raid functionality in a streaming platform requires cross-room synchronization. Validating target stream existence in the `activeStreams` Map prevents "dead-end" raids. Calculating viewer counts via `io.sockets.adapter.rooms.get(streamId)?.size` allows for meaningful system announcements in the target stream's chat, enhancing the social connectivity of the platform.
 
 **Action:** Always validate target room state and notify the recipient when implementing features that move or redirect users between rooms or streams.
+
+## 2025-05-15 - O(1) Stream Selection and Lifecycle Management
+
+**Learning:** Managing an active set of items (like live streams) using only a Map is O(N) for random selection (requiring iterator traversal or array conversion). Mirroring the Map keys in an array combined with a key-to-index Map enables O(1) random selection. Using the "swap-with-last" technique allows for O(1) removals from the array while keeping the index map synchronized, providing a highly performant lifecycle management pattern for high-concurrency systems.
+
+**Action:** Implement mirrored array/index-map collections for any state requiring frequent random sampling and dynamic updates to avoid O(N) bottlenecks.
