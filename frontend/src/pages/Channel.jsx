@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import axios from 'axios';
-import { UserPlus, UserCheck, MessageSquare, Share2, MoreHorizontal, Video, Calendar, Info, Clock, Heart } from 'lucide-react';
+import { UserPlus, UserCheck, MessageSquare, Share2, MoreHorizontal, Video, Calendar, Info, Clock, Heart, Check } from 'lucide-react';
 import { useP2PSettings } from '../context/P2PContext';
 import { useFollowing } from '../context/FollowingContext';
 import StreamCard from '../components/StreamCard';
@@ -13,6 +13,7 @@ export default function Channel() {
   const { follow, unfollow, isFollowing: checkIsFollowing } = useFollowing();
   const [activeTab, setActiveTab] = useState('home');
   const [channelData, setChannelData] = useState(null);
+  const [isCopied, setIsCopied] = useState(false);
 
   const isOwnProfile = currentUsername === username;
   const isFollowed = checkIsFollowing(username);
@@ -29,6 +30,21 @@ export default function Channel() {
         isLive: false,
         category: 'Software Development'
       });
+    }
+  };
+
+  useEffect(() => {
+    let timeout;
+    if (isCopied) {
+      timeout = setTimeout(() => setIsCopied(false), 2000);
+    }
+    return () => clearTimeout(timeout);
+  }, [isCopied]);
+
+  const handleShare = () => {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(window.location.href);
+      setIsCopied(true);
     }
   };
 
@@ -131,10 +147,19 @@ export default function Channel() {
                 </button>
              )}
 
-             <button className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700">
-               <Share2 className="w-5 h-5" />
+             <button
+               onClick={handleShare}
+               className={`p-2.5 bg-neutral-800 hover:bg-neutral-700 rounded-lg transition-all border border-neutral-700 ${isCopied ? 'text-beacon-500 border-beacon-500/50' : 'text-neutral-400 hover:text-white'}`}
+               aria-label={isCopied ? "Copied!" : "Share channel"}
+               title={isCopied ? "Copied!" : "Share channel"}
+             >
+               {isCopied ? <Check className="w-5 h-5" /> : <Share2 className="w-5 h-5" />}
              </button>
-             <button className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700">
+             <button
+               className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700"
+               aria-label="More options"
+               title="More options"
+             >
                <MoreHorizontal className="w-5 h-5" />
              </button>
           </div>
