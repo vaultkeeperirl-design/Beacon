@@ -221,7 +221,7 @@ export default function Broadcast() {
            </div>
            <button
              onClick={() => setIsLive(!isLive)}
-             className={`flex-1 md:flex-none px-6 py-2 rounded-lg font-bold text-white transition-all shadow-lg ${
+             className={`flex-1 md:flex-none px-6 py-2 rounded-lg font-bold text-white transition-all shadow-lg active:scale-95 ${
                isLive
                ? 'bg-red-600 hover:bg-red-700 shadow-red-900/20'
                : 'bg-beacon-600 hover:bg-beacon-500 shadow-beacon-600/20'
@@ -296,7 +296,11 @@ export default function Broadcast() {
                   <div>
                     <div className="flex justify-between items-center mb-2">
                       <label htmlFor="stream-title" className="block text-sm font-medium text-neutral-400">Title</label>
-                      <span className={`text-[10px] font-mono font-bold ${title.length >= 90 ? 'text-beacon-500' : 'text-neutral-600'}`}>
+                      <span
+                        aria-live="polite"
+                        aria-atomic="true"
+                        className={`text-[10px] font-mono font-bold ${title.length >= 90 ? 'text-beacon-500' : 'text-neutral-600'}`}
+                      >
                         {title.length}/100
                       </span>
                     </div>
@@ -313,7 +317,11 @@ export default function Broadcast() {
                   <div>
                     <div className="flex justify-between items-center mb-2">
                       <label htmlFor="stream-tags" className="block text-sm font-medium text-neutral-400">Tags</label>
-                      <span className={`text-[10px] font-mono font-bold ${tags.length >= 90 ? 'text-beacon-500' : 'text-neutral-600'}`}>
+                      <span
+                        aria-live="polite"
+                        aria-atomic="true"
+                        className={`text-[10px] font-mono font-bold ${tags.length >= 90 ? 'text-beacon-500' : 'text-neutral-600'}`}
+                      >
                         {tags.length}/100
                       </span>
                     </div>
@@ -328,11 +336,21 @@ export default function Broadcast() {
                     />
                   </div>
                   <div>
-                    <label htmlFor="stream-notification" className="block text-sm font-medium text-neutral-400 mb-2">Go Live Notification</label>
+                    <div className="flex justify-between items-center mb-2">
+                      <label htmlFor="stream-notification" className="block text-sm font-medium text-neutral-400">Go Live Notification</label>
+                      <span
+                        aria-live="polite"
+                        aria-atomic="true"
+                        className={`text-[10px] font-mono font-bold ${notification.length >= 130 ? 'text-beacon-500' : 'text-neutral-600'}`}
+                      >
+                        {notification.length}/140
+                      </span>
+                    </div>
                      <textarea
                        id="stream-notification"
                        value={notification}
                        onChange={(e) => setNotification(e.target.value)}
+                       maxLength={140}
                        className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-4 py-3 text-white focus:border-beacon-500 outline-none transition-colors shadow-inner h-24 resize-none"
                        placeholder="Tell your followers what you're up to..."
                      ></textarea>
