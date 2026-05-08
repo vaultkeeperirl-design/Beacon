@@ -31,6 +31,9 @@ const io = new Server(server, {
 // Track active streams (where host is present)
 // Map<streamId, { title: string, tags: string, streamer: string }>
 const activeStreams = new Map();
+// ⚡ Performance Optimization: Mirrored collections for O(1) random selection and O(limit) pagination.
+const activeStreamIds = [];
+const activeStreamIdToIndex = new Map();
 // ⚡ Performance Optimization: Track authenticated broadcaster socket IDs per stream for O(1) lookup.
 // Map<streamId, Set<socketId>>
 const broadcasterSessions = new Map();
@@ -42,6 +45,49 @@ const streamSquads = new Map();
 // ⚡ Performance Optimization: Cache relayer splits to avoid O(N) mesh traversals on every tip/ad.
 // Map<streamId, { relayers: Array, totalRelayBandwidth: number, timestamp: number }>
 const relayerSplitsCache = new Map();
+
+/**
+ * Synchronizes the active stream mirrored collections.
+ * @param {string} streamId - The ID of the stream.
+ * @param {object} info - Metadata about the stream.
+ */
+const registerStream = (streamId, info) => {
+  if (!activeStreams.has(streamId)) {
+    activeStreamIdToIndex.set(streamId, activeStreamIds.length);
+    activeStreamIds.push(streamId);
+  }
+  activeStreams.set(streamId, info);
+};
+
+/**
+ * Cleanly terminates a stream and updates all mirrored collections.
+ * @param {string} streamId - The ID of the stream to terminate.
+ * @param {string|null} redirectOverride - Optional stream ID to redirect viewers to.
+ */
+const terminateStream = (streamId, redirectOverride = null) => {
+  if (!activeStreams.has(streamId)) return;
+
+  const index = activeStreamIdToIndex.get(streamId);
+  const lastStreamId = activeStreamIds[activeStreamIds.length - 1];
+
+  // ⚡ Performance Optimization: O(1) removal using swap-with-last pattern.
+  activeStreamIds[index] = lastStreamId;
+  activeStreamIdToIndex.set(lastStreamId, index);
+
+  activeStreamIds.pop();
+  activeStreamIdToIndex.delete(streamId);
+  activeStreams.delete(streamId);
+
+  // Resource cleanup
+  streamSquads.delete(streamId);
+  lastAdTrigger.delete(streamId);
+  relayerSplitsCache.delete(streamId);
+  broadcasterSessions.delete(streamId);
+  cleanupPoll(streamId, true);
+
+  const redirect = redirectOverride || getRandomStreamId();
+  io.to(streamId).emit('stream-ended', { redirect });
+};
 
 /**
  * Updates the broadcasterSessions Map by adding or removing a socket ID for a given stream.
@@ -119,22 +165,16 @@ const cleanupPoll = (streamId, notifyViewers = false) => {
 };
 
 /**
- * Selects a random stream ID from active streams without creating an intermediate array.
- * ⚡ Performance Optimization: This reduces GC pressure and memory usage to O(1) by avoiding
- * Array.from(). While it maintains O(N) time complexity for the traversal, it is
- * significantly more efficient for the Node.js heap in high-concurrency environments.
+ * Selects a random stream ID from active streams.
+ * ⚡ Performance Optimization: Achieves O(1) time complexity by using the
+ * activeStreamIds mirrored array, avoiding iterator traversal or array copies.
  * @returns {string|null} A random stream ID, or null if no streams are active.
  */
 const getRandomStreamId = () => {
-  const size = activeStreams.size;
+  const size = activeStreamIds.length;
   if (size === 0) return null;
   const randomIndex = Math.floor(Math.random() * size);
-  let i = 0;
-  for (const id of activeStreams.keys()) {
-    if (i === randomIndex) return id;
-    i++;
-  }
-  return null;
+  return activeStreamIds[randomIndex];
 };
 
 /**
@@ -298,27 +338,20 @@ app.get('/api/streams', (req, res) => {
   const limit = parseInt(req.query.limit) || 100;
   const offset = parseInt(req.query.offset) || 0;
 
-  const streams = [];
-  let skipped = 0;
+  // ⚡ Performance Optimization: Slice-based pagination via mirrored array.
+  // This reduces complexity from O(offset + limit) to O(limit) by using the indexed
+  // activeStreamIds array, avoiding iterator traversal for the offset.
+  const pageIds = activeStreamIds.slice(offset, offset + limit);
 
-  // ⚡ Performance Optimization: Iterator-based pagination
-  // Using Array.from(activeStreams.entries()) creates a full intermediate array (O(N)),
-  // which causes memory pressure and CPU spikes as the number of streams grows.
-  // This for...of loop iterates only up to (offset + limit), achieving O(offset + limit).
-  for (const [id, info] of activeStreams) {
-    if (skipped < offset) {
-      skipped++;
-      continue;
-    }
-    if (streams.length >= limit) break;
-
+  const streams = pageIds.map(id => {
+    const info = activeStreams.get(id);
     const viewersCount = io.sockets.adapter.rooms.get(id)?.size || 0;
-    streams.push({
+    return {
       id,
       ...info,
       viewers: viewersCount
-    });
-  }
+    };
+  });
 
   res.json(streams);
 });
@@ -480,6 +513,7 @@ app.patch('/api/users/profile', authenticateToken, (req, res) => {
     if (activeStreams.has(username)) {
       const info = activeStreams.get(username);
       info.avatar = updatedUser.avatar_url;
+      registerStream(username, info);
       io.to(username).emit('stream-info-updated', info);
     }
 
@@ -979,14 +1013,7 @@ io.on('connection', (socket) => {
        // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
        // activeStreams logic: If host leaves, redirect viewers
        if (socket.isAuthenticated && socket.username === prevRoom && activeStreams.has(prevRoom) && !isAnotherBroadcasterActive(prevRoom, socket.id)) {
-          activeStreams.delete(prevRoom);
-          streamSquads.delete(prevRoom);
-          lastAdTrigger.delete(prevRoom);
-          relayerSplitsCache.delete(prevRoom);
-          // Check for active poll and clear its timeout
-          cleanupPoll(prevRoom, true);
-          const redirect = getRandomStreamId();
-          socket.to(prevRoom).emit('stream-ended', { redirect });
+          terminateStream(prevRoom);
        }
 
        socket.leave(prevRoom);
@@ -1017,7 +1044,7 @@ io.on('connection', (socket) => {
 
           if (!activeStreams.has(streamId)) {
             const user = getUserStmt.get(socket.username);
-            activeStreams.set(streamId, {
+            registerStream(streamId, {
               title: 'Welcome to my stream!',
               tags: 'Beacon, P2P, Streaming',
               streamer: socket.username,
@@ -1054,14 +1081,7 @@ io.on('connection', (socket) => {
        // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
        // activeStreams logic: If host leaves, redirect viewers
        if (socket.isAuthenticated && socket.username === room && activeStreams.has(room) && !isAnotherBroadcasterActive(room, socket.id)) {
-          activeStreams.delete(room);
-          streamSquads.delete(room);
-          lastAdTrigger.delete(room);
-          relayerSplitsCache.delete(room);
-          // Check for active poll and clear its timeout
-          cleanupPoll(room, true);
-          const redirect = getRandomStreamId();
-          socket.to(room).emit('stream-ended', { redirect });
+          terminateStream(room);
        }
 
        socket.leave(room);
@@ -1306,13 +1326,8 @@ io.on('connection', (socket) => {
     if (activeStreams.has(streamId)) {
       const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
 
-      activeStreams.delete(streamId);
-      // ⚡ Performance Optimization: Clear broadcaster sessions for raiding stream
-      broadcasterSessions.delete(streamId);
-      streamSquads.delete(streamId);
-      lastAdTrigger.delete(streamId);
-      relayerSplitsCache.delete(streamId);
-      cleanupPoll(streamId, true);
+      // Cleanly terminate the raiding stream and redirect viewers to the target
+      terminateStream(streamId, targetId);
 
       // 🌉 Bridge: Notify the target stream's chat about the incoming raid
       io.to(targetId).emit('chat-message', {
@@ -1322,9 +1337,6 @@ io.on('connection', (socket) => {
         color: 'text-beacon-400 font-bold',
         senderId: 'system'
       });
-
-      // Notify viewers to redirect to the target stream
-      socket.to(streamId).emit('stream-ended', { redirect: targetId });
     }
   });
 
@@ -1348,7 +1360,7 @@ io.on('connection', (socket) => {
       streamer: socket.username
     };
 
-    activeStreams.set(streamId, streamInfo);
+    registerStream(streamId, streamInfo);
 
     // Broadcast update to all viewers in the room
     io.to(streamId).emit('stream-info-updated', streamInfo);
@@ -1410,15 +1422,7 @@ io.on('connection', (socket) => {
       // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
       // activeStreams logic: If host leaves, redirect viewers
       if (socket.isAuthenticated && socket.username === streamId && activeStreams.has(streamId) && !isAnotherBroadcasterActive(streamId, socket.id)) {
-          activeStreams.delete(streamId);
-          streamSquads.delete(streamId);
-          lastAdTrigger.delete(streamId);
-          relayerSplitsCache.delete(streamId);
-
-          cleanupPoll(streamId, true);
-
-          const redirect = getRandomStreamId();
-          socket.to(streamId).emit('stream-ended', { redirect });
+          terminateStream(streamId);
       }
 
       // Remove from Mesh Tracker
@@ -1468,9 +1472,14 @@ module.exports = {
   server,
   io,
   activeStreams,
+  activeStreamIds,
+  activeStreamIdToIndex,
   streamSquads,
   broadcasterSessions,
   updateBroadcasterSession,
   JWT_SECRET,
-  isAnotherBroadcasterActive
+  isAnotherBroadcasterActive,
+  registerStream,
+  terminateStream,
+  getRandomStreamId
 };
