@@ -67,3 +67,7 @@
 ## 2026-04-01 - Keyboard Visibility for Hover-Based Controls
 **Learning:** UI elements that are only visible on hover (using `group-hover:opacity-100`) are inaccessible to keyboard users unless they also respond to focus. Without a focus-aware visibility trigger, keyboard users will tab into "invisible" interactive elements.
 **Action:** Always pair `group-hover:opacity-100` with `focus-within:opacity-100` on containers that hide interactive controls (like video players or overlay cards) to ensure they are visible when keyboard-focused.
+
+## 2026-04-02 - Header Interaction and Accessibility Polish
+**Learning:** Secondary pages (like Channel profiles) often contain "placeholder" header actions that lack functional implementation and ARIA descriptions. Adding a simple copy-to-clipboard "Share" feature with immediate visual feedback (icon swap) and a timeout provides a high-value UX boost. Furthermore, ensure decorative badges (like "Verified") are accessible via `role="img"` and `aria-label`.
+**Action:** Audit profile and secondary headers for non-functional buttons and missing accessibility attributes, ensuring all icon-only buttons have descriptive `aria-label` and `title` tags.
