@@ -313,10 +313,12 @@ app.get('/api/streams', (req, res) => {
     if (streams.length >= limit) break;
 
     const viewersCount = io.sockets.adapter.rooms.get(id)?.size || 0;
+    const { likes: _l, ...safeInfo } = info;
     streams.push({
       id,
-      ...info,
-      viewers: viewersCount
+      ...safeInfo,
+      viewers: viewersCount,
+      likes: info.likes?.size || 0
     });
   }
 
@@ -333,10 +335,12 @@ app.get('/api/streams/:streamId', (req, res) => {
   }
 
   const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
+  const { likes: _l, ...safeInfo } = info;
   res.json({
     id: streamId,
-    ...info,
-    viewers: viewersCount
+    ...safeInfo,
+    viewers: viewersCount,
+    likes: info.likes?.size || 0
   });
 });
 
@@ -1021,7 +1025,8 @@ io.on('connection', (socket) => {
               title: 'Welcome to my stream!',
               tags: 'Beacon, P2P, Streaming',
               streamer: socket.username,
-              avatar: user ? user.avatar_url : null
+              avatar: user ? user.avatar_url : null,
+              likes: new Set()
             });
           }
         }
@@ -1287,6 +1292,32 @@ io.on('connection', (socket) => {
     if (!socket.isAuthenticated || socket.username !== streamId) return;
 
     cleanupPoll(streamId, true);
+  });
+
+  socket.on('like-stream', ({ streamId }) => {
+    if (!streamId || socket.currentRoom !== streamId) return;
+
+    const stream = activeStreams.get(streamId);
+    if (!stream) return;
+
+    // Use username if authenticated, otherwise use socket.id
+    const likerId = socket.username || socket.id;
+
+    if (!stream.likes) {
+      stream.likes = new Set();
+    }
+
+    if (stream.likes.has(likerId)) {
+      stream.likes.delete(likerId);
+    } else {
+      stream.likes.add(likerId);
+    }
+
+    // Broadcast update to the room
+    io.to(streamId).emit('like-update', {
+      streamId,
+      likes: stream.likes.size
+    });
   });
 
   socket.on('raid-stream', ({ streamId, targetId }) => {
