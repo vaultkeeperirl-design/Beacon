@@ -1021,7 +1021,8 @@ io.on('connection', (socket) => {
               title: 'Welcome to my stream!',
               tags: 'Beacon, P2P, Streaming',
               streamer: socket.username,
-              avatar: user ? user.avatar_url : null
+              avatar: user ? user.avatar_url : null,
+              likes: 0
             });
           }
         }
@@ -1287,6 +1288,17 @@ io.on('connection', (socket) => {
     if (!socket.isAuthenticated || socket.username !== streamId) return;
 
     cleanupPoll(streamId, true);
+  });
+
+  socket.on('like-stream', ({ streamId }) => {
+    if (!streamId || !activeStreams.has(streamId)) return;
+
+    const info = activeStreams.get(streamId);
+    info.likes = (info.likes || 0) + 1;
+    activeStreams.set(streamId, info);
+
+    // Broadcast updated like count to the room
+    io.to(streamId).emit('like-update', { streamId, likes: info.likes });
   });
 
   socket.on('raid-stream', ({ streamId, targetId }) => {
