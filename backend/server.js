@@ -293,51 +293,32 @@ const distributeCreditsToStream = (streamId, amount, tipper = null) => {
 
 // REST API Endpoints
 
+/**
+ * Sanitizes stream info for public consumption by converting internal Sets to counts.
+ * @param {string} id - The stream ID.
+ * @param {Object} info - The stream metadata.
+ * @returns {Object} Sanitized stream info.
+ */
+const sanitizeStreamInfo = (id, info) => info ? { id, ...info, likes: info.likedBy?.size || 0, likedBy: undefined, viewers: io.sockets.adapter.rooms.get(id)?.size || 0 } : null;
+
 // Get Active Streams
 app.get('/api/streams', (req, res) => {
-  const limit = parseInt(req.query.limit) || 100;
-  const offset = parseInt(req.query.offset) || 0;
-
+  const limit = parseInt(req.query.limit) || 100, offset = parseInt(req.query.offset) || 0;
   const streams = [];
   let skipped = 0;
-
-  // ⚡ Performance Optimization: Iterator-based pagination
-  // Using Array.from(activeStreams.entries()) creates a full intermediate array (O(N)),
-  // which causes memory pressure and CPU spikes as the number of streams grows.
-  // This for...of loop iterates only up to (offset + limit), achieving O(offset + limit).
   for (const [id, info] of activeStreams) {
-    if (skipped < offset) {
-      skipped++;
-      continue;
-    }
+    if (skipped++ < offset) continue;
     if (streams.length >= limit) break;
-
-    const viewersCount = io.sockets.adapter.rooms.get(id)?.size || 0;
-    streams.push({
-      id,
-      ...info,
-      viewers: viewersCount
-    });
+    streams.push(sanitizeStreamInfo(id, info));
   }
-
   res.json(streams);
 });
 
 // Get Stream Detail
 app.get('/api/streams/:streamId', (req, res) => {
-  const { streamId } = req.params;
-  const info = activeStreams.get(streamId);
-
-  if (!info) {
-    return res.status(404).json({ error: 'Stream not found or offline' });
-  }
-
-  const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
-  res.json({
-    id: streamId,
-    ...info,
-    viewers: viewersCount
-  });
+  const info = activeStreams.get(req.params.streamId);
+  if (!info) return res.status(404).json({ error: 'Stream offline' });
+  res.json(sanitizeStreamInfo(req.params.streamId, info));
 });
 
 // Register
@@ -480,7 +461,7 @@ app.patch('/api/users/profile', authenticateToken, (req, res) => {
     if (activeStreams.has(username)) {
       const info = activeStreams.get(username);
       info.avatar = updatedUser.avatar_url;
-      io.to(username).emit('stream-info-updated', info);
+      io.to(username).emit('stream-info-updated', sanitizeStreamInfo(username, info));
     }
 
     res.json({ success: true, user: updatedUser, message: 'Profile updated successfully' });
@@ -1021,7 +1002,8 @@ io.on('connection', (socket) => {
               title: 'Welcome to my stream!',
               tags: 'Beacon, P2P, Streaming',
               streamer: socket.username,
-              avatar: user ? user.avatar_url : null
+              avatar: user ? user.avatar_url : null,
+              likedBy: new Set()
             });
           }
         }
@@ -1109,6 +1091,16 @@ io.on('connection', (socket) => {
       color: safeColor,
       senderId: socket.id
     });
+  });
+
+  // --- Likes ---
+  socket.on('like-stream', ({ streamId }) => {
+    const info = activeStreams.get(streamId);
+    if (!info || socket.currentRoom !== streamId) return;
+    const lid = socket.username || socket.id;
+    if (!info.likedBy) info.likedBy = new Set();
+    info.likedBy.has(lid) ? info.likedBy.delete(lid) : info.likedBy.add(lid);
+    io.to(streamId).emit('like-update', { streamId, likes: info.likedBy.size });
   });
 
   // --- Metrics Reporting ---
@@ -1351,7 +1343,7 @@ io.on('connection', (socket) => {
     activeStreams.set(streamId, streamInfo);
 
     // Broadcast update to all viewers in the room
-    io.to(streamId).emit('stream-info-updated', streamInfo);
+    io.to(streamId).emit('stream-info-updated', sanitizeStreamInfo(streamId, streamInfo));
     console.log(`[StreamInfo] Updated for ${streamId}:`, streamInfo);
   });
 
