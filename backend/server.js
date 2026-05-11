@@ -69,7 +69,8 @@ const updateBroadcasterSession = (streamId, socketId, add) => {
 };
 
 // Prepared SQL Statements for Performance
-const updateCreditsStmt = db.prepare('UPDATE Users SET credits = credits + ? WHERE username = ?');
+// ⚡ Performance Optimization: Using RETURNING clause to reduce database roundtrips
+const updateCreditsStmt = db.prepare('UPDATE Users SET credits = credits + ? WHERE username = ? RETURNING credits');
 const deductCreditsStmt = db.prepare('UPDATE Users SET credits = credits - ? WHERE username = ?');
 const deductCreditsWithCheckStmt = db.prepare('UPDATE Users SET credits = credits - ? WHERE username = ? AND credits >= ?');
 const getCreditsStmt = db.prepare('SELECT credits FROM Users WHERE username = ?');
@@ -148,8 +149,8 @@ const distributeCredits = (squad, totalAmount) => {
   for (const member of squad) {
     const cut = totalAmount * (member.split / 100);
     if (cut > 0) {
-      updateCreditsStmt.run(cut, member.username);
-      const row = getCreditsStmt.get(member.username);
+      // ⚡ Performance Optimization: Using RETURNING result to avoid redundant SELECT
+      const row = updateCreditsStmt.get(cut, member.username);
       if (row) {
         updates.push({ username: member.username, balance: row.credits });
       }
@@ -167,8 +168,8 @@ const distributeCreditsTx = db.transaction(distributeCredits);
 // ⚡ Performance Optimization: Specialized transaction for high-frequency single-user credit updates.
 // This avoids the overhead of creating 'squad' and 'updates' arrays in metrics-report.
 const updateSingleUserCreditsTx = db.transaction((username, amount) => {
-  updateCreditsStmt.run(amount, username);
-  return getCreditsStmt.get(username);
+  // ⚡ Performance Optimization: Using RETURNING result to avoid redundant SELECT
+  return updateCreditsStmt.get(amount, username);
 });
 
 const revenueTx = db.transaction((tipper, amount, squad, relayers, relayTotal, squadTotal) => {
