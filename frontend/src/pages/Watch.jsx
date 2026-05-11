@@ -19,10 +19,13 @@ export default function Watch() {
   const { username } = useP2PSettings();
   const [hasStarted, setHasStarted] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
+  const [likes, setLikes] = useState(0);
+  const [isLiked, setIsLiked] = useState(false);
   const [streamInfo, setStreamInfo] = useState({
     title: 'Building a P2P streaming app from scratch',
     tags: 'P2P, Decentralized, WebRTC, React, Coding, Open Source',
-    streamer: id
+    streamer: id,
+    likes: 0
   });
   const navigate = useNavigate();
   // Using useP2PSettings to avoid re-rendering the whole page every second when stats update
@@ -48,11 +51,23 @@ export default function Watch() {
        }
     };
 
+    const handleLikeUpdate = (data) => {
+      if (data.likes !== undefined) {
+        setLikes(data.likes);
+      }
+      if (data.isLiked !== undefined) {
+        setIsLiked(data.isLiked);
+      }
+    };
+
+    socket.on('stream-info-updated', handleStreamInfoUpdated);
     socket.on('stream-ended', handleStreamEnded);
+    socket.on('like-update', handleLikeUpdate);
 
     return () => {
       socket.off('stream-info-updated', handleStreamInfoUpdated);
       socket.off('stream-ended', handleStreamEnded);
+      socket.off('like-update', handleLikeUpdate);
     };
   }, [socket, navigate]);
 
@@ -85,6 +100,9 @@ export default function Watch() {
       axios.get(`${API_URL}/streams/${id}`)
         .then(res => {
           setStreamInfo(res.data);
+          if (res.data.likes !== undefined) {
+            setLikes(res.data.likes);
+          }
         })
         .catch(err => {
           console.error('Error fetching stream info:', err);
@@ -110,6 +128,16 @@ export default function Watch() {
       navigator.clipboard.writeText(window.location.href);
       setIsCopied(true);
     }
+  };
+
+  const handleLike = () => {
+    if (!socket || !id) return;
+
+    // Optimistic UI update
+    setIsLiked(!isLiked);
+    setLikes(prev => isLiked ? prev - 1 : prev + 1);
+
+    socket.emit('like-stream', { streamId: id });
   };
 
   const handleFollowToggle = () => {
@@ -183,11 +211,18 @@ export default function Watch() {
                   <span>{isFollowed ? 'Following' : 'Follow'}</span>
                 </button>
                 <button
-                  className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700"
+                  onClick={handleLike}
+                  className={`flex items-center gap-2 p-2.5 rounded-lg transition-all border ${
+                    isLiked
+                      ? 'bg-beacon-600/10 border-beacon-500/50 text-beacon-500'
+                      : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white border-neutral-700'
+                  }`}
                   aria-label="Like stream"
                   title="Like stream"
+                  aria-pressed={isLiked}
                 >
-                  <ThumbsUp className="w-5 h-5" />
+                  <ThumbsUp className={`w-5 h-5 ${isLiked ? 'fill-current' : ''}`} />
+                  {likes > 0 && <span className="text-sm font-bold pr-1">{likes}</span>}
                 </button>
                 <button
                   onClick={handleShare}

@@ -313,10 +313,12 @@ app.get('/api/streams', (req, res) => {
     if (streams.length >= limit) break;
 
     const viewersCount = io.sockets.adapter.rooms.get(id)?.size || 0;
+    const { likedBy, ...safeInfo } = info;
     streams.push({
       id,
-      ...info,
-      viewers: viewersCount
+      ...safeInfo,
+      viewers: viewersCount,
+      likes: likedBy ? likedBy.size : 0
     });
   }
 
@@ -333,10 +335,12 @@ app.get('/api/streams/:streamId', (req, res) => {
   }
 
   const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
+  const { likedBy, ...safeInfo } = info;
   res.json({
     id: streamId,
-    ...info,
-    viewers: viewersCount
+    ...safeInfo,
+    viewers: viewersCount,
+    likes: likedBy ? likedBy.size : 0
   });
 });
 
@@ -480,7 +484,8 @@ app.patch('/api/users/profile', authenticateToken, (req, res) => {
     if (activeStreams.has(username)) {
       const info = activeStreams.get(username);
       info.avatar = updatedUser.avatar_url;
-      io.to(username).emit('stream-info-updated', info);
+      const { likedBy, ...safeInfo } = info;
+      io.to(username).emit('stream-info-updated', safeInfo);
     }
 
     res.json({ success: true, user: updatedUser, message: 'Profile updated successfully' });
@@ -1021,9 +1026,19 @@ io.on('connection', (socket) => {
               title: 'Welcome to my stream!',
               tags: 'Beacon, P2P, Streaming',
               streamer: socket.username,
-              avatar: user ? user.avatar_url : null
+              avatar: user ? user.avatar_url : null,
+              likedBy: new Set()
             });
           }
+        }
+
+        const info = activeStreams.get(streamId);
+        if (info) {
+          const voterId = socket.username || socket.id;
+          socket.emit('like-update', {
+            likes: info.likedBy ? info.likedBy.size : 0,
+            isLiked: info.likedBy ? info.likedBy.has(voterId) : false
+          });
         }
 
         // Add to Mesh Tracker
@@ -1289,6 +1304,38 @@ io.on('connection', (socket) => {
     cleanupPoll(streamId, true);
   });
 
+  socket.on('like-stream', ({ streamId }) => {
+    if (!streamId || socket.currentRoom !== streamId) return;
+
+    const info = activeStreams.get(streamId);
+    if (!info) return;
+
+    if (!info.likedBy) {
+      info.likedBy = new Set();
+    }
+
+    const voterId = socket.username || socket.id;
+    let isLiked = false;
+
+    if (info.likedBy.has(voterId)) {
+      info.likedBy.delete(voterId);
+    } else {
+      info.likedBy.add(voterId);
+      isLiked = true;
+    }
+
+    // Broadcast update to the whole room
+    io.to(streamId).emit('like-update', {
+      likes: info.likedBy.size
+    });
+
+    // Send individual status back to the sender
+    socket.emit('like-update', {
+      likes: info.likedBy.size,
+      isLiked: isLiked
+    });
+  });
+
   socket.on('raid-stream', ({ streamId, targetId }) => {
     if (!streamId || socket.currentRoom !== streamId) return;
     // 🛡️ SECURITY: Only authenticated hosts can initiate raids
@@ -1351,8 +1398,9 @@ io.on('connection', (socket) => {
     activeStreams.set(streamId, streamInfo);
 
     // Broadcast update to all viewers in the room
-    io.to(streamId).emit('stream-info-updated', streamInfo);
-    console.log(`[StreamInfo] Updated for ${streamId}:`, streamInfo);
+    const { likedBy, ...safeInfo } = streamInfo;
+    io.to(streamId).emit('stream-info-updated', safeInfo);
+    console.log(`[StreamInfo] Updated for ${streamId}:`, safeInfo);
   });
 
   // ------------------
