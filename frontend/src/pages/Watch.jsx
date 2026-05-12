@@ -19,10 +19,13 @@ export default function Watch() {
   const { username } = useP2PSettings();
   const [hasStarted, setHasStarted] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
+  const [likes, setLikes] = useState(0);
+  const [isLiked, setIsLiked] = useState(false);
   const [streamInfo, setStreamInfo] = useState({
     title: 'Building a P2P streaming app from scratch',
     tags: 'P2P, Decentralized, WebRTC, React, Coding, Open Source',
-    streamer: id
+    streamer: id,
+    likes: 0
   });
   const navigate = useNavigate();
   // Using useP2PSettings to avoid re-rendering the whole page every second when stats update
@@ -35,9 +38,17 @@ export default function Watch() {
 
     const handleStreamInfoUpdated = (info) => {
       setStreamInfo(info);
+      if (info.likes !== undefined) setLikes(info.likes);
+    };
+
+    const handleLikeUpdate = (data) => {
+      if (data.streamId === id) {
+        setLikes(data.likes);
+      }
     };
 
     socket.on('stream-info-updated', handleStreamInfoUpdated);
+    socket.on('like-update', handleLikeUpdate);
 
     const handleStreamEnded = ({ redirect }) => {
        if (redirect) {
@@ -52,9 +63,10 @@ export default function Watch() {
 
     return () => {
       socket.off('stream-info-updated', handleStreamInfoUpdated);
+      socket.off('like-update', handleLikeUpdate);
       socket.off('stream-ended', handleStreamEnded);
     };
-  }, [socket, navigate]);
+  }, [socket, navigate, id]);
 
   useEffect(() => {
     if (id) {
@@ -85,6 +97,7 @@ export default function Watch() {
       axios.get(`${API_URL}/streams/${id}`)
         .then(res => {
           setStreamInfo(res.data);
+          if (res.data.likes !== undefined) setLikes(res.data.likes);
         })
         .catch(err => {
           console.error('Error fetching stream info:', err);
@@ -125,6 +138,16 @@ export default function Watch() {
         category: 'Software Development'
       });
     }
+  };
+
+  const handleLike = () => {
+    if (!socket || isLiked) return;
+
+    // Optimistic UI
+    setIsLiked(true);
+    setLikes(prev => prev + 1);
+
+    socket.emit('like-stream', { streamId: id });
   };
 
   return (
@@ -183,11 +206,18 @@ export default function Watch() {
                   <span>{isFollowed ? 'Following' : 'Follow'}</span>
                 </button>
                 <button
-                  className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700"
-                  aria-label="Like stream"
-                  title="Like stream"
+                  onClick={handleLike}
+                  disabled={isLiked}
+                  className={`p-2.5 rounded-lg transition-all border flex items-center gap-2 group ${
+                    isLiked
+                      ? 'bg-beacon-500/20 border-beacon-500/50 text-beacon-400'
+                      : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white border-neutral-700'
+                  }`}
+                  aria-label={isLiked ? "Stream liked" : "Like stream"}
+                  title={isLiked ? "You liked this stream" : "Like stream"}
                 >
-                  <ThumbsUp className="w-5 h-5" />
+                  <ThumbsUp className={`w-5 h-5 ${isLiked ? 'fill-current scale-110' : 'group-active:scale-125 transition-transform'}`} />
+                  {likes > 0 && <span className="text-xs font-bold font-mono">{likes}</span>}
                 </button>
                 <button
                   onClick={handleShare}

@@ -9,3 +9,9 @@
 **Learning:** Raid functionality in a streaming platform requires cross-room synchronization. Validating target stream existence in the `activeStreams` Map prevents "dead-end" raids. Calculating viewer counts via `io.sockets.adapter.rooms.get(streamId)?.size` allows for meaningful system announcements in the target stream's chat, enhancing the social connectivity of the platform.
 
 **Action:** Always validate target room state and notify the recipient when implementing features that move or redirect users between rooms or streams.
+
+## 2025-05-23 - Stream Metadata Sanitization
+
+**Learning:** When storing non-serializable objects like `Set` (e.g., for unique like tracking) within the `activeStreams` Map, it is critical to use a sanitization helper before emitting data via Sockets or returning REST responses. Failing to do so leads to empty objects in the client-side JSON or serialization errors.
+
+**Action:** Use the `sanitizeStreamInfo` utility in `backend/server.js` for all public-facing stream metadata transfers.
