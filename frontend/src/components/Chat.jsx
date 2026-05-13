@@ -122,7 +122,11 @@ const Chat = memo(function Chat({
 
       <form onSubmit={handleSubmit} className="p-4 border-t border-neutral-800 bg-neutral-900/80 backdrop-blur-md relative">
         {input.length >= 400 && (
-          <div className="absolute -top-6 right-4 text-[10px] font-bold font-mono text-neutral-500 bg-neutral-950/80 px-2 py-0.5 rounded border border-neutral-800/50">
+          <div
+            className="absolute -top-6 right-4 text-[10px] font-bold font-mono text-neutral-500 bg-neutral-950/80 px-2 py-0.5 rounded border border-neutral-800/50"
+            aria-live="polite"
+            aria-atomic="true"
+          >
             <span className={input.length >= 500 ? 'text-red-500' : ''}>{input.length}</span> / 500
           </div>
         )}

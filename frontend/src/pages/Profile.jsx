@@ -293,7 +293,11 @@ export default function Profile() {
                       placeholder="Tell the Beacon community about yourself..."
                       className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-beacon-500 transition-colors resize-none"
                     ></textarea>
-                    <div className="text-right text-[10px] text-neutral-600 mt-1 uppercase font-bold tracking-widest">
+                    <div
+                      className="text-right text-[10px] text-neutral-600 mt-1 uppercase font-bold tracking-widest"
+                      aria-live="polite"
+                      aria-atomic="true"
+                    >
                       {formData.bio.length} / 500
                     </div>
                   </div>

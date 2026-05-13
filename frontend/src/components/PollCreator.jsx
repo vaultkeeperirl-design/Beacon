@@ -79,7 +79,11 @@ export default function PollCreator({ isOpen, onClose, onStartPoll }) {
           <div>
             <div className="flex justify-between items-center mb-2">
               <label htmlFor="poll-question" className="block text-sm font-semibold text-neutral-300">Question</label>
-              <span className={`text-[10px] font-mono ${question.length >= 90 ? 'text-beacon-500' : 'text-neutral-500'}`}>
+              <span
+                className={`text-[10px] font-mono ${question.length >= 90 ? 'text-beacon-500' : 'text-neutral-500'}`}
+                aria-live="polite"
+                aria-atomic="true"
+              >
                 {question.length}/100
               </span>
             </div>
