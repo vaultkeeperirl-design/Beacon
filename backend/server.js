@@ -69,9 +69,9 @@ const updateBroadcasterSession = (streamId, socketId, add) => {
 };
 
 // Prepared SQL Statements for Performance
-const updateCreditsStmt = db.prepare('UPDATE Users SET credits = credits + ? WHERE username = ?');
+const updateCreditsStmt = db.prepare('UPDATE Users SET credits = credits + ? WHERE username = ? RETURNING credits');
 const deductCreditsStmt = db.prepare('UPDATE Users SET credits = credits - ? WHERE username = ?');
-const deductCreditsWithCheckStmt = db.prepare('UPDATE Users SET credits = credits - ? WHERE username = ? AND credits >= ?');
+const deductCreditsWithCheckStmt = db.prepare('UPDATE Users SET credits = credits - ? WHERE username = ? AND credits >= ? RETURNING credits');
 const getCreditsStmt = db.prepare('SELECT credits FROM Users WHERE username = ?');
 const getUserStmt = db.prepare('SELECT id, username, avatar_url, bio, follower_count, (SELECT COUNT(*) FROM Follows WHERE follower_id = Users.id) AS following_count FROM Users WHERE username = ?');
 const getUserWithHashStmt = db.prepare('SELECT * FROM Users WHERE username = ?');
@@ -148,8 +148,10 @@ const distributeCredits = (squad, totalAmount) => {
   for (const member of squad) {
     const cut = totalAmount * (member.split / 100);
     if (cut > 0) {
-      updateCreditsStmt.run(cut, member.username);
-      const row = getCreditsStmt.get(member.username);
+      // ⚡ Performance Optimization: Using RETURNING clause in updateCreditsStmt
+      // allows us to fetch the new balance in a single atomic database operation,
+      // halving the number of roundtrips for every credit distribution.
+      const row = updateCreditsStmt.get(cut, member.username);
       if (row) {
         updates.push({ username: member.username, balance: row.credits });
       }
@@ -167,20 +169,23 @@ const distributeCreditsTx = db.transaction(distributeCredits);
 // ⚡ Performance Optimization: Specialized transaction for high-frequency single-user credit updates.
 // This avoids the overhead of creating 'squad' and 'updates' arrays in metrics-report.
 const updateSingleUserCreditsTx = db.transaction((username, amount) => {
-  updateCreditsStmt.run(amount, username);
-  return getCreditsStmt.get(username);
+  // ⚡ Performance Optimization: Using RETURNING clause reduces roundtrips by 50%
+  return updateCreditsStmt.get(amount, username);
 });
 
 const revenueTx = db.transaction((tipper, amount, squad, relayers, relayTotal, squadTotal) => {
+  const results = [];
+
   if (tipper) {
-    // ⚡ Performance Optimization: Merge balance check and deduction into a single atomic UPDATE.
-    const info = deductCreditsWithCheckStmt.run(amount, tipper, amount);
-    if (info.changes === 0) {
+    // ⚡ Performance Optimization: Merge balance check, deduction, and SELECT into a single atomic operation.
+    // This reduces DB roundtrips and ensures the tipper's balance is always consistent.
+    const row = deductCreditsWithCheckStmt.get(amount, tipper, amount);
+    if (!row) {
       throw new Error('INSUFFICIENT_FUNDS');
     }
+    results.push({ username: tipper, balance: row.credits });
   }
 
-  const results = [];
   // Distribute 80% to squad
   results.push(...distributeCredits(squad, squadTotal));
   // Distribute 20% to relayers
@@ -641,13 +646,9 @@ app.post('/api/tip', authenticateToken, (req, res) => {
   try {
     // 🌉 Bridge: Use the unified distributeCreditsToStream to apply 80/20 split
     // and proportional relay rewards to Tips as well as Ads.
+    // ⚡ Performance Optimization: The tipper's wallet update is now included in the
+    // aggregated 'updates' results from revenueTx and handled within distributeCreditsToStream.
     distributeCreditsToStream(streamId, amount, tipper);
-
-    // Notify all of tipper's devices about the new balance
-    const updatedTipper = getCreditsStmt.get(tipper);
-    if (updatedTipper) {
-      io.to(`user:${tipper}`).emit('wallet-update', { balance: updatedTipper.credits });
-    }
 
     // Emit event to the room so chat can show the tip
     io.to(streamId).emit('chat-message', {
