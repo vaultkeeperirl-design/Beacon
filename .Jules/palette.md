@@ -67,3 +67,7 @@
 ## 2026-04-01 - Keyboard Visibility for Hover-Based Controls
 **Learning:** UI elements that are only visible on hover (using `group-hover:opacity-100`) are inaccessible to keyboard users unless they also respond to focus. Without a focus-aware visibility trigger, keyboard users will tab into "invisible" interactive elements.
 **Action:** Always pair `group-hover:opacity-100` with `focus-within:opacity-100` on containers that hide interactive controls (like video players or overlay cards) to ensure they are visible when keyboard-focused.
+
+## 2026-04-05 - Accessible Character Counters
+**Learning:** For character counters that update dynamically, using `aria-live="polite"` and `aria-atomic="true"` ensures that assistive technologies announce the current count to the user. This is especially important for fields with strict length constraints (like titles or notifications) to prevent submission errors.
+**Action:** Always include these ARIA attributes on character counter elements to provide real-time, accessible feedback.
