@@ -1,0 +1,65 @@
+
+> beacon-monorepo@1.4.0 dev:web
+> concurrently -n "API,WEB" -c "bgBlue.bold,bgMagenta.bold" "cd backend && pnpm dev" "cd frontend && pnpm dev"
+
+[WEB]
+[WEB] > frontend@1.3.0 dev /app/frontend
+[WEB] > vite
+[WEB]
+[API]
+[API] > backend@1.0.5 dev /app/backend
+[API] > nodemon server.js
+[API]
+[API] [33m[nodemon] 3.1.14[39m
+[API] [33m[nodemon] to restart at any time, enter `rs`[39m
+[API] [33m[nodemon] watching path(s): *.*[39m
+[API] [33m[nodemon] watching extensions: js,mjs,cjs,json[39m
+[API] [32m[nodemon] starting `node server.js`[39m
+[WEB]
+[WEB]   VITE v7.3.1  ready in 257 ms
+[WEB]
+[WEB]   ➜  Local:   http://localhost:5173/
+[WEB]   ➜  Network: use --host to expose
+[API] Database tables ready.
+[API] Server running on port 3000
+[API] New client connected: AbZFKmadTu8j5TOqAAAB
+[API] [Auth] Socket AbZFKmadTu8j5TOqAAAB registered as testuser
+[API] Client disconnected: AbZFKmadTu8j5TOqAAAB
+[API] New client connected: EUbt5lRPRVtF-M9IAAAD
+[API] [Auth] Socket EUbt5lRPRVtF-M9IAAAD registered as testuser
+[API] [Auth] Socket EUbt5lRPRVtF-M9IAAAD registered as testuser
+[API] [Join] User testuser joining stream testuser
+[API] Socket EUbt5lRPRVtF-M9IAAAD (testuser) joined stream testuser
+[API] [Join] User testuser joining stream testuser
+[API] [StreamInfo] Updated for testuser: {
+[API]   title: 'Building the next big thing on Beacon!',
+[API]   tags: 'Dev, Tech, Coding',
+[API]   streamer: 'testuser',
+[API]   avatar: null,
+[API]   likedBy: Set(0) {}
+[API] }
+[API] [Join] User testuser joining stream testuser
+[API] [Join] User testuser joining stream testuser
+[API] Client disconnected: EUbt5lRPRVtF-M9IAAAD
+[API] New client connected: hvsGDQLswDspIbi4AAAF
+[API] [Join] User Guest joining stream testuser
+[API] Socket hvsGDQLswDspIbi4AAAF (Guest) joined stream testuser
+[API] [Mesh] Warning: Could not find parent for hvsGDQLswDspIbi4AAAF in stream testuser
+[API] [Join] User Guest joining stream testuser
+[API] [Mesh] Warning: Could not find parent for hvsGDQLswDspIbi4AAAF in stream testuser
+[API] [Auth] Socket hvsGDQLswDspIbi4AAAF registered as testuser
+[API] [Mesh] Updated identity for hvsGDQLswDspIbi4AAAF in stream testuser
+[API] Socket hvsGDQLswDspIbi4AAAF left stream testuser
+[API] [Join] User Guest joining stream testuser
+[API] Socket hvsGDQLswDspIbi4AAAF (Guest) joined stream testuser
+[API] [Mesh] Warning: Could not find parent for hvsGDQLswDspIbi4AAAF in stream testuser
+[API] [Join] User Guest joining stream testuser
+[API] [Mesh] Warning: Could not find parent for hvsGDQLswDspIbi4AAAF in stream testuser
+[API] [Auth] Socket hvsGDQLswDspIbi4AAAF registered as testuser
+[API] [Mesh] Updated identity for hvsGDQLswDspIbi4AAAF in stream testuser
+[API] Socket hvsGDQLswDspIbi4AAAF left stream testuser
+[API] [Join] User testuser joining stream testuser
+[API] Socket hvsGDQLswDspIbi4AAAF (testuser) joined stream testuser
+[API] [Join] User testuser joining stream testuser
+[API] [Join] User testuser joining stream testuser
+[API] Client disconnected: hvsGDQLswDspIbi4AAAF
