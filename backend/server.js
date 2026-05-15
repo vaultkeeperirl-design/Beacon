@@ -97,6 +97,21 @@ const getFollowingStmt = db.prepare(`
 const registerUserStmt = db.prepare('INSERT INTO Users (username, password_hash, avatar_url, bio, credits) VALUES (?, ?, ?, ?, ?)');
 
 /**
+ * Sanitizes stream info for client consumption by converting internal state
+ * (like the likedBy Set) into serializable formats (like a numeric count).
+ * @param {Object} info - The internal stream info object.
+ * @returns {Object} The sanitized stream info.
+ */
+const sanitizeStreamInfo = (info) => {
+  if (!info) return null;
+  const { likedBy, ...rest } = info;
+  return {
+    ...rest,
+    likes: likedBy ? likedBy.size : 0
+  };
+};
+
+/**
  * Forcefully ends an active poll for a stream and optionally notifies viewers.
  * @param {string} streamId - The ID of the stream.
  * @param {boolean} notifyViewers - Whether to emit a 'poll-ended' event to the room.
@@ -315,7 +330,7 @@ app.get('/api/streams', (req, res) => {
     const viewersCount = io.sockets.adapter.rooms.get(id)?.size || 0;
     streams.push({
       id,
-      ...info,
+      ...sanitizeStreamInfo(info),
       viewers: viewersCount
     });
   }
@@ -335,7 +350,7 @@ app.get('/api/streams/:streamId', (req, res) => {
   const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
   res.json({
     id: streamId,
-    ...info,
+    ...sanitizeStreamInfo(info),
     viewers: viewersCount
   });
 });
@@ -1021,7 +1036,8 @@ io.on('connection', (socket) => {
               title: 'Welcome to my stream!',
               tags: 'Beacon, P2P, Streaming',
               streamer: socket.username,
-              avatar: user ? user.avatar_url : null
+              avatar: user ? user.avatar_url : null,
+              likedBy: new Set()
             });
           }
         }
@@ -1039,6 +1055,15 @@ io.on('connection', (socket) => {
           const { voters: _v, timeoutId: _t, ...pollData } = poll;
           socket.emit('poll-update', pollData);
         }
+
+    // Send current like status to the joining user
+    const info = activeStreams.get(streamId);
+    if (info && info.likedBy) {
+      const identifier = socket.username || socket.id;
+      socket.emit('like-status', {
+        isLiked: info.likedBy.has(identifier)
+      });
+    }
     }
   });
 
@@ -1289,6 +1314,36 @@ io.on('connection', (socket) => {
     cleanupPoll(streamId, true);
   });
 
+  socket.on('like-stream', ({ streamId }) => {
+    if (!streamId || socket.currentRoom !== streamId) return;
+
+    const info = activeStreams.get(streamId);
+    if (!info) return;
+
+    if (!info.likedBy) {
+      info.likedBy = new Set();
+    }
+
+    // Use username for authenticated users, socket.id for guests
+    const identifier = socket.username || socket.id;
+
+    if (info.likedBy.has(identifier)) {
+      info.likedBy.delete(identifier);
+    } else {
+      info.likedBy.add(identifier);
+    }
+
+    // Broadcast global like count update to everyone in the room
+    io.to(streamId).emit('like-update', {
+      likes: info.likedBy.size
+    });
+
+    // Send targeted status update to the user who toggled the like
+    socket.emit('like-status', {
+      isLiked: info.likedBy.has(identifier)
+    });
+  });
+
   socket.on('raid-stream', ({ streamId, targetId }) => {
     if (!streamId || socket.currentRoom !== streamId) return;
     // 🛡️ SECURITY: Only authenticated hosts can initiate raids
@@ -1340,7 +1395,7 @@ io.on('connection', (socket) => {
     const safeTitle = (typeof title === 'string') ? title.trim().substring(0, 100) : 'Beacon Stream';
     const safeTags = (typeof tags === 'string') ? tags.trim().substring(0, 100) : '';
 
-    const existing = activeStreams.get(streamId) || {};
+    const existing = activeStreams.get(streamId) || { likedBy: new Set() };
     const streamInfo = {
       ...existing,
       title: safeTitle,
