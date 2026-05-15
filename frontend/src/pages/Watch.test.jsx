@@ -120,6 +120,47 @@ describe('Watch Page', () => {
     expect(moreButton).toBeInTheDocument();
   });
 
+  it('handles like toggle and updates UI from socket events', async () => {
+    let likeUpdateCallback;
+    let likeStatusCallback;
+
+    mockSocket.on.mockImplementation((event, cb) => {
+      if (event === 'like-update') likeUpdateCallback = cb;
+      if (event === 'like-status') likeStatusCallback = cb;
+    });
+
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={['/watch/test-stream']}>
+          <Routes>
+            <Route path="/watch/:id" element={<Watch />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
+    const likeBtn = screen.getByLabelText(/like stream/i);
+
+    // Initial state
+    expect(likeBtn).not.toHaveTextContent('1');
+
+    // Emit like-update
+    await act(async () => {
+      likeUpdateCallback({ likes: 1 });
+    });
+    expect(screen.getByText('1')).toBeInTheDocument();
+
+    // Click like button
+    await userEvent.click(likeBtn);
+    expect(mockSocket.emit).toHaveBeenCalledWith('like-stream', { streamId: 'test-stream' });
+
+    // Emit like-status (liked)
+    await act(async () => {
+      likeStatusCallback({ isLiked: true });
+    });
+    expect(screen.getByLabelText(/unlike stream/i)).toBeInTheDocument();
+  });
+
   it('fetches stream info on load and sets it', async () => {
     await act(async () => {
       render(
