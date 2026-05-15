@@ -67,3 +67,7 @@
 ## 2026-04-01 - Keyboard Visibility for Hover-Based Controls
 **Learning:** UI elements that are only visible on hover (using `group-hover:opacity-100`) are inaccessible to keyboard users unless they also respond to focus. Without a focus-aware visibility trigger, keyboard users will tab into "invisible" interactive elements.
 **Action:** Always pair `group-hover:opacity-100` with `focus-within:opacity-100` on containers that hide interactive controls (like video players or overlay cards) to ensure they are visible when keyboard-focused.
+
+## 2024-05-18 - Tactile Feedback and Focus Visibility
+**Learning:** Combining tactile feedback (like `active:scale-95`) with high-contrast focus rings (`focus-visible:ring-2`) significantly enhances the "feel" of the interface for both touch and keyboard users. It provides clear visual confirmation of interaction that is often missing in flat designs.
+**Action:** Always implement a consistent interaction state (hover/active/focus-visible) for primary and secondary action buttons to ensure they feel responsive and are accessible to keyboard navigators.

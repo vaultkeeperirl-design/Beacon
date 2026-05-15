@@ -95,7 +95,12 @@ export default function Channel() {
             <div className="flex items-center gap-2 mb-1">
               <h1 className="text-3xl font-poppins font-bold text-white truncate">{channelData.displayName}</h1>
               {/* Verified Badge Mock */}
-              <div className="bg-beacon-500 text-white p-0.5 rounded-full">
+              <div
+                className="text-beacon-500 cursor-default"
+                role="img"
+                aria-label="Verified Channel"
+                title="Verified Channel"
+              >
                 <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                 </svg>
@@ -113,8 +118,9 @@ export default function Channel() {
           <div className="flex items-center gap-3 pb-2 w-full md:w-auto">
              {!isOwnProfile && (
                <button
+                 type="button"
                  onClick={handleFollowToggle}
-                 className={`flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg font-bold transition-all shadow-lg ${
+                 className={`flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg font-bold transition-all shadow-lg active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-beacon-500 ${
                    isFollowed
                    ? 'bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-white shadow-none'
                    : 'bg-beacon-600 hover:bg-beacon-500 text-white shadow-beacon-600/20'
@@ -126,15 +132,28 @@ export default function Channel() {
              )}
 
              {isOwnProfile && (
-                <button className="flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-2.5 bg-neutral-800 hover:bg-neutral-700 text-white rounded-lg font-bold transition-colors border border-neutral-700">
+                <button
+                  type="button"
+                  className="flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-2.5 bg-neutral-800 hover:bg-neutral-700 text-white rounded-lg font-bold transition-all border border-neutral-700 active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-beacon-500"
+                >
                   <span>Customize Channel</span>
                 </button>
              )}
 
-             <button className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700">
+             <button
+               type="button"
+               className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-all border border-neutral-700 active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-beacon-500"
+               aria-label="Share Channel"
+               title="Share Channel"
+             >
                <Share2 className="w-5 h-5" />
              </button>
-             <button className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700">
+             <button
+               type="button"
+               className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-all border border-neutral-700 active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-beacon-500"
+               aria-label="More options"
+               title="More options"
+             >
                <MoreHorizontal className="w-5 h-5" />
              </button>
           </div>
