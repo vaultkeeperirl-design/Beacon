@@ -97,6 +97,22 @@ const getFollowingStmt = db.prepare(`
 const registerUserStmt = db.prepare('INSERT INTO Users (username, password_hash, avatar_url, bio, credits) VALUES (?, ?, ?, ?, ?)');
 
 /**
+ * Converts internal stream state into a serializable JSON format for clients.
+ * This ensures that sensitive or non-serializable data like the 'likedBy' Set
+ * is converted to a numeric 'likes' count before being sent over the wire.
+ * @param {object} info - The internal stream information object.
+ * @returns {object} A sanitized, serializable stream info object.
+ */
+const sanitizeStreamInfo = (info) => {
+  if (!info) return null;
+  const { likedBy, ...safeInfo } = info;
+  return {
+    ...safeInfo,
+    likes: likedBy ? likedBy.size : 0
+  };
+};
+
+/**
  * Forcefully ends an active poll for a stream and optionally notifies viewers.
  * @param {string} streamId - The ID of the stream.
  * @param {boolean} notifyViewers - Whether to emit a 'poll-ended' event to the room.
@@ -315,7 +331,7 @@ app.get('/api/streams', (req, res) => {
     const viewersCount = io.sockets.adapter.rooms.get(id)?.size || 0;
     streams.push({
       id,
-      ...info,
+      ...sanitizeStreamInfo(info),
       viewers: viewersCount
     });
   }
@@ -335,7 +351,7 @@ app.get('/api/streams/:streamId', (req, res) => {
   const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
   res.json({
     id: streamId,
-    ...info,
+    ...sanitizeStreamInfo(info),
     viewers: viewersCount
   });
 });
@@ -480,7 +496,7 @@ app.patch('/api/users/profile', authenticateToken, (req, res) => {
     if (activeStreams.has(username)) {
       const info = activeStreams.get(username);
       info.avatar = updatedUser.avatar_url;
-      io.to(username).emit('stream-info-updated', info);
+      io.to(username).emit('stream-info-updated', sanitizeStreamInfo(info));
     }
 
     res.json({ success: true, user: updatedUser, message: 'Profile updated successfully' });
@@ -1021,7 +1037,8 @@ io.on('connection', (socket) => {
               title: 'Welcome to my stream!',
               tags: 'Beacon, P2P, Streaming',
               streamer: socket.username,
-              avatar: user ? user.avatar_url : null
+              avatar: user ? user.avatar_url : null,
+              likedBy: new Set()
             });
           }
         }
@@ -1032,6 +1049,16 @@ io.on('connection', (socket) => {
         // Broadcast updated participant count to the room (and acknowledged requester)
         const count = io.sockets.adapter.rooms.get(streamId)?.size || 0;
         io.to(streamId).emit('room-users-update', count);
+
+        // --- Like Status Sync ---
+        // 🌉 Bridge: Send the initial like state and global count to the joining user.
+        // This ensures the client UI reflects the current state immediately upon joining.
+        if (activeStreams.has(streamId)) {
+          const info = activeStreams.get(streamId);
+          const userId = socket.username || socket.id;
+          socket.emit('like-status', info.likedBy.has(userId));
+          socket.emit('like-update', info.likedBy.size);
+        }
 
         // Send current active poll to the joining user (sanitized)
         if (activePolls.has(streamId)) {
@@ -1351,8 +1378,32 @@ io.on('connection', (socket) => {
     activeStreams.set(streamId, streamInfo);
 
     // Broadcast update to all viewers in the room
-    io.to(streamId).emit('stream-info-updated', streamInfo);
+    io.to(streamId).emit('stream-info-updated', sanitizeStreamInfo(streamInfo));
     console.log(`[StreamInfo] Updated for ${streamId}:`, streamInfo);
+  });
+
+  // --- Like Logic ---
+  socket.on('like-stream', ({ streamId }) => {
+    if (!streamId || socket.currentRoom !== streamId) return;
+
+    const info = activeStreams.get(streamId);
+    if (!info) return;
+
+    // Use username for persistent identity, fallback to socket.id for guests
+    const userId = socket.username || socket.id;
+    const isLiked = info.likedBy.has(userId);
+
+    if (isLiked) {
+      info.likedBy.delete(userId);
+    } else {
+      info.likedBy.add(userId);
+    }
+
+    // Notify the user of their new individual status
+    socket.emit('like-status', !isLiked);
+
+    // Broadcast the updated global count to everyone in the room
+    io.to(streamId).emit('like-update', info.likedBy.size);
   });
 
   // ------------------

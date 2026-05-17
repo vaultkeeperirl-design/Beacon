@@ -19,6 +19,8 @@ export default function Watch() {
   const { username } = useP2PSettings();
   const [hasStarted, setHasStarted] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
+  const [isLiked, setIsLiked] = useState(false);
+  const [likesCount, setLikesCount] = useState(0);
   const [streamInfo, setStreamInfo] = useState({
     title: 'Building a P2P streaming app from scratch',
     tags: 'P2P, Decentralized, WebRTC, React, Coding, Open Source',
@@ -50,15 +52,31 @@ export default function Watch() {
 
     socket.on('stream-ended', handleStreamEnded);
 
+    const handleLikeStatus = (liked) => {
+      setIsLiked(liked);
+    };
+
+    const handleLikeUpdate = (count) => {
+      setLikesCount(count);
+    };
+
+    socket.on('like-status', handleLikeStatus);
+    socket.on('like-update', handleLikeUpdate);
+
     return () => {
       socket.off('stream-info-updated', handleStreamInfoUpdated);
       socket.off('stream-ended', handleStreamEnded);
+      socket.off('like-status', handleLikeStatus);
+      socket.off('like-update', handleLikeUpdate);
     };
   }, [socket, navigate]);
 
   useEffect(() => {
     if (id) {
        setCurrentStreamId(id);
+       // eslint-disable-next-line react-hooks/set-state-in-effect
+       setIsLiked(false);
+       setLikesCount(0);
     }
     return () => {
        setCurrentStreamId(null);
@@ -127,6 +145,12 @@ export default function Watch() {
     }
   };
 
+  const handleLikeToggle = () => {
+    if (socket && id) {
+      socket.emit('like-stream', { streamId: id });
+    }
+  };
+
   return (
     <div className="flex flex-col lg:flex-row gap-6 h-[calc(100vh-64px)] overflow-hidden">
       <div className="flex-1 flex flex-col h-full overflow-y-auto lg:overflow-hidden pb-20 lg:pb-0 pr-0 lg:pr-80">
@@ -183,11 +207,17 @@ export default function Watch() {
                   <span>{isFollowed ? 'Following' : 'Follow'}</span>
                 </button>
                 <button
-                  className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700"
-                  aria-label="Like stream"
-                  title="Like stream"
+                  onClick={handleLikeToggle}
+                  className={`flex items-center gap-2 px-3 py-2.5 rounded-lg transition-all border transform active:scale-95 ${
+                    isLiked
+                      ? 'bg-beacon-500/10 text-beacon-500 border-beacon-500/50'
+                      : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white border-neutral-700'
+                  }`}
+                  aria-label={isLiked ? "Unlike stream" : "Like stream"}
+                  title={isLiked ? "Unlike stream" : "Like stream"}
                 >
-                  <ThumbsUp className="w-5 h-5" />
+                  <ThumbsUp className={`w-5 h-5 ${isLiked ? 'fill-current animate-bounce-short' : ''}`} />
+                  {likesCount > 0 && <span className="text-sm font-bold font-mono">{likesCount}</span>}
                 </button>
                 <button
                   onClick={handleShare}
