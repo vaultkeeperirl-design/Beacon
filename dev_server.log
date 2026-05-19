@@ -1,0 +1,69 @@
+
+> beacon-monorepo@1.4.0 dev:web /app
+> concurrently -n "API,WEB" -c "bgBlue.bold,bgMagenta.bold" "cd backend && pnpm dev" "cd frontend && pnpm dev"
+
+[WEB]
+[WEB] > frontend@1.3.0 dev /app/frontend
+[WEB] > vite
+[WEB]
+[API]
+[API] > backend@1.0.5 dev /app/backend
+[API] > nodemon server.js
+[API]
+[API] [33m[nodemon] 3.1.14[39m
+[API] [33m[nodemon] to restart at any time, enter `rs`[39m
+[API] [33m[nodemon] watching path(s): *.*[39m
+[API] [33m[nodemon] watching extensions: js,mjs,cjs,json[39m
+[API] [32m[nodemon] starting `node server.js`[39m
+[WEB]
+[WEB]   VITE v7.3.1  ready in 249 ms
+[WEB]
+[WEB]   ➜  Local:   http://localhost:5173/
+[WEB]   ➜  Network: use --host to expose
+[API] /app/backend/node_modules/.pnpm/bindings@1.5.0/node_modules/bindings/bindings.js:135
+[API]   throw err;
+[API]   ^
+[API]
+[API] Error: Could not locate the bindings file. Tried:
+[API]  → /app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/build/better_sqlite3.node
+[API]  → /app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/build/Debug/better_sqlite3.node
+[API]  → /app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/build/Release/better_sqlite3.node
+[API]  → /app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/out/Debug/better_sqlite3.node
+[API]  → /app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/Debug/better_sqlite3.node
+[API]  → /app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/out/Release/better_sqlite3.node
+[API]  → /app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/Release/better_sqlite3.node
+[API]  → /app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/build/default/better_sqlite3.node
+[API]  → /app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/compiled/22.22.1/linux/x64/better_sqlite3.node
+[API]  → /app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/addon-build/release/install-root/better_sqlite3.node
+[API]  → /app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/addon-build/debug/install-root/better_sqlite3.node
+[API]  → /app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/addon-build/default/install-root/better_sqlite3.node
+[API]  → /app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/lib/binding/node-v127-linux-x64/better_sqlite3.node
+[API]     at bindings (/app/backend/node_modules/.pnpm/bindings@1.5.0/node_modules/bindings/bindings.js:126:9)
+[API]     at new Database (/app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/lib/database.js:48:64)
+[API]     at Object.<anonymous> (/app/backend/db.js:21:12)
+[API]     at Module._compile (node:internal/modules/cjs/loader:1705:14)
+[API]     at Object..js (node:internal/modules/cjs/loader:1838:10)
+[API]     at Module.load (node:internal/modules/cjs/loader:1441:32)
+[API]     at Function._load (node:internal/modules/cjs/loader:1263:12)
+[API]     at TracingChannel.traceSync (node:diagnostics_channel:328:14)
+[API]     at wrapModuleLoad (node:internal/modules/cjs/loader:237:24)
+[API]     at Module.require (node:internal/modules/cjs/loader:1463:12) {
+[API]   tries: [
+[API]     '/app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/build/better_sqlite3.node',
+[API]     '/app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/build/Debug/better_sqlite3.node',
+[API]     '/app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/build/Release/better_sqlite3.node',
+[API]     '/app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/out/Debug/better_sqlite3.node',
+[API]     '/app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/Debug/better_sqlite3.node',
+[API]     '/app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/out/Release/better_sqlite3.node',
+[API]     '/app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/Release/better_sqlite3.node',
+[API]     '/app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/build/default/better_sqlite3.node',
+[API]     '/app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/compiled/22.22.1/linux/x64/better_sqlite3.node',
+[API]     '/app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/addon-build/release/install-root/better_sqlite3.node',
+[API]     '/app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/addon-build/debug/install-root/better_sqlite3.node',
+[API]     '/app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/addon-build/default/install-root/better_sqlite3.node',
+[API]     '/app/backend/node_modules/.pnpm/better-sqlite3@12.6.2/node_modules/better-sqlite3/lib/binding/node-v127-linux-x64/better_sqlite3.node'
+[API]   ]
+[API] }
+[API]
+[API] Node.js v22.22.1
+[API] [31m[nodemon] app crashed - waiting for file changes before starting...[39m
