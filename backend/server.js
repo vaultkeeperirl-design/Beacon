@@ -97,6 +97,42 @@ const getFollowingStmt = db.prepare(`
 const registerUserStmt = db.prepare('INSERT INTO Users (username, password_hash, avatar_url, bio, credits) VALUES (?, ?, ?, ?, ?)');
 
 /**
+ * Transforms internal stream metadata into a client-safe format, adding
+ * personalized information such as whether the requester has liked the stream.
+ * @param {Object} info - The internal stream info object.
+ * @param {string} requesterId - The ID (username or socket.id) of the requester.
+ * @returns {Object} A sanitized stream info object.
+ */
+const sanitizeStreamInfo = (info, requesterId) => {
+  if (!info) return null;
+  const { likedBy, ...safeInfo } = info;
+  return {
+    ...safeInfo,
+    likesCount: likedBy ? likedBy.size : 0,
+    hasLiked: likedBy ? likedBy.has(requesterId) : false
+  };
+};
+
+/**
+ * Iterates through all sockets in a room and emits a personalized
+ * 'stream-info-updated' event to each individual client.
+ * @param {string} streamId - The ID of the stream/room.
+ * @param {Object} streamInfo - The internal stream info object.
+ */
+const broadcastPersonalizedStreamInfo = (streamId, streamInfo) => {
+  const sockets = io.sockets.adapter.rooms.get(streamId);
+  if (sockets) {
+    for (const socketId of sockets) {
+      const s = io.sockets.sockets.get(socketId);
+      if (s) {
+        const requesterId = s.isAuthenticated ? s.username : s.id;
+        s.emit('stream-info-updated', sanitizeStreamInfo(streamInfo, requesterId));
+      }
+    }
+  }
+};
+
+/**
  * Forcefully ends an active poll for a stream and optionally notifies viewers.
  * @param {string} streamId - The ID of the stream.
  * @param {boolean} notifyViewers - Whether to emit a 'poll-ended' event to the room.
@@ -480,7 +516,7 @@ app.patch('/api/users/profile', authenticateToken, (req, res) => {
     if (activeStreams.has(username)) {
       const info = activeStreams.get(username);
       info.avatar = updatedUser.avatar_url;
-      io.to(username).emit('stream-info-updated', info);
+      broadcastPersonalizedStreamInfo(username, info);
     }
 
     res.json({ success: true, user: updatedUser, message: 'Profile updated successfully' });
@@ -1021,7 +1057,8 @@ io.on('connection', (socket) => {
               title: 'Welcome to my stream!',
               tags: 'Beacon, P2P, Streaming',
               streamer: socket.username,
-              avatar: user ? user.avatar_url : null
+              avatar: user ? user.avatar_url : null,
+              likedBy: new Set()
             });
           }
         }
@@ -1032,6 +1069,14 @@ io.on('connection', (socket) => {
         // Broadcast updated participant count to the room (and acknowledged requester)
         const count = io.sockets.adapter.rooms.get(streamId)?.size || 0;
         io.to(streamId).emit('room-users-update', count);
+
+        // 🌉 Bridge: Emit personalized stream info to the joining client.
+        // This ensures they have the correct initial 'hasLiked' and 'likesCount' state.
+        const streamInfo = activeStreams.get(streamId);
+        if (streamInfo) {
+          const requesterId = socket.isAuthenticated ? socket.username : socket.id;
+          socket.emit('stream-info-updated', sanitizeStreamInfo(streamInfo, requesterId));
+        }
 
         // Send current active poll to the joining user (sanitized)
         if (activePolls.has(streamId)) {
@@ -1349,10 +1394,30 @@ io.on('connection', (socket) => {
     };
 
     activeStreams.set(streamId, streamInfo);
-
-    // Broadcast update to all viewers in the room
-    io.to(streamId).emit('stream-info-updated', streamInfo);
+    broadcastPersonalizedStreamInfo(streamId, streamInfo);
     console.log(`[StreamInfo] Updated for ${streamId}:`, streamInfo);
+  });
+
+  socket.on('like-stream', ({ streamId }) => {
+    if (!streamId || socket.currentRoom !== streamId) return;
+
+    const streamInfo = activeStreams.get(streamId);
+    if (!streamInfo) return;
+
+    // Use username for persistent identity, fallback to socket.id for guests
+    const requesterId = socket.isAuthenticated ? socket.username : socket.id;
+
+    if (!streamInfo.likedBy) {
+      streamInfo.likedBy = new Set();
+    }
+
+    if (streamInfo.likedBy.has(requesterId)) {
+      streamInfo.likedBy.delete(requesterId);
+    } else {
+      streamInfo.likedBy.add(requesterId);
+    }
+
+    broadcastPersonalizedStreamInfo(streamId, streamInfo);
   });
 
   // ------------------
