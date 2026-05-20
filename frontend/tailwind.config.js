@@ -9,6 +9,15 @@ export default {
       fontFamily: {
         poppins: ['Poppins', 'sans-serif'],
       },
+      keyframes: {
+        'bounce-short': {
+          '0%, 100%': { transform: 'translateY(0)' },
+          '50%': { transform: 'translateY(-4px)' },
+        }
+      },
+      animation: {
+        'bounce-short': 'bounce-short 0.5s ease-in-out 1',
+      },
       colors: {
         brand: '#FF6200',
         beacon: {
