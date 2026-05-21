@@ -97,6 +97,41 @@ const getFollowingStmt = db.prepare(`
 const registerUserStmt = db.prepare('INSERT INTO Users (username, password_hash, avatar_url, bio, credits) VALUES (?, ?, ?, ?, ?)');
 
 /**
+ * Sanitizes stream information for client consumption.
+ * Converts internal state (like the likedBy Set) into client-safe fields.
+ * @param {Object} streamInfo - The raw stream information from activeStreams.
+ * @param {Object} socket - The socket to personalize the info for.
+ * @returns {Object} Sanitized and personalized stream info.
+ */
+const sanitizeStreamInfo = (streamInfo, socket) => {
+  if (!streamInfo) return null;
+  const { likedBy, ...safeInfo } = streamInfo;
+  const userId = socket.isAuthenticated ? socket.username : socket.id;
+  return {
+    ...safeInfo,
+    likesCount: likedBy ? likedBy.size : 0,
+    hasLiked: likedBy ? likedBy.has(userId) : false
+  };
+};
+
+/**
+ * Broadcasts personalized stream information to all users in a room.
+ * @param {string} streamId - The ID of the stream/room.
+ * @param {Object} streamInfo - The raw stream information.
+ */
+const broadcastPersonalizedStreamInfo = (streamId, streamInfo) => {
+  const room = io.sockets.adapter.rooms.get(streamId);
+  if (!room) return;
+
+  for (const socketId of room) {
+    const socket = io.sockets.sockets.get(socketId);
+    if (socket) {
+      socket.emit('stream-info-updated', sanitizeStreamInfo(streamInfo, socket));
+    }
+  }
+};
+
+/**
  * Forcefully ends an active poll for a stream and optionally notifies viewers.
  * @param {string} streamId - The ID of the stream.
  * @param {boolean} notifyViewers - Whether to emit a 'poll-ended' event to the room.
@@ -333,9 +368,16 @@ app.get('/api/streams/:streamId', (req, res) => {
   }
 
   const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
+
+  // Note: We don't have a socket here to personalize hasLiked,
+  // but we can provide the basic sanitized info.
+  // The frontend will get its personal state via socket join-stream.
+  const { likedBy, ...safeInfo } = info;
   res.json({
     id: streamId,
-    ...info,
+    ...safeInfo,
+    likesCount: likedBy ? likedBy.size : 0,
+    hasLiked: false, // Default for non-socket API requests
     viewers: viewersCount
   });
 });
@@ -1021,9 +1063,16 @@ io.on('connection', (socket) => {
               title: 'Welcome to my stream!',
               tags: 'Beacon, P2P, Streaming',
               streamer: socket.username,
-              avatar: user ? user.avatar_url : null
+              avatar: user ? user.avatar_url : null,
+              likedBy: new Set()
             });
           }
+        }
+
+        // Emit personalized stream info to the joining user
+        const streamInfo = activeStreams.get(streamId);
+        if (streamInfo) {
+          socket.emit('stream-info-updated', sanitizeStreamInfo(streamInfo, socket));
         }
 
         // Add to Mesh Tracker
@@ -1289,6 +1338,27 @@ io.on('connection', (socket) => {
     cleanupPoll(streamId, true);
   });
 
+  socket.on('like-stream', () => {
+    const streamId = socket.currentRoom;
+    if (!streamId || !activeStreams.has(streamId)) return;
+
+    const streamInfo = activeStreams.get(streamId);
+    if (!streamInfo.likedBy) {
+      streamInfo.likedBy = new Set();
+    }
+
+    const userId = socket.isAuthenticated ? socket.username : socket.id;
+
+    if (streamInfo.likedBy.has(userId)) {
+      streamInfo.likedBy.delete(userId);
+    } else {
+      streamInfo.likedBy.add(userId);
+    }
+
+    // Broadcast updated, personalized info to everyone in the room
+    broadcastPersonalizedStreamInfo(streamId, streamInfo);
+  });
+
   socket.on('raid-stream', ({ streamId, targetId }) => {
     if (!streamId || socket.currentRoom !== streamId) return;
     // 🛡️ SECURITY: Only authenticated hosts can initiate raids
@@ -1350,8 +1420,8 @@ io.on('connection', (socket) => {
 
     activeStreams.set(streamId, streamInfo);
 
-    // Broadcast update to all viewers in the room
-    io.to(streamId).emit('stream-info-updated', streamInfo);
+    // Broadcast updated, personalized info to everyone in the room
+    broadcastPersonalizedStreamInfo(streamId, streamInfo);
     console.log(`[StreamInfo] Updated for ${streamId}:`, streamInfo);
   });
 
