@@ -197,7 +197,7 @@ export default function Profile() {
                     type="button"
                     aria-label="Change avatar"
                     onClick={() => fileInputRef.current.click()}
-                    className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                    className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity outline-none focus-visible:ring-2 focus-visible:ring-beacon-500 rounded-full"
                   >
                     <div className="p-2 bg-beacon-600 rounded-full text-white">
                       <Edit2 className="w-5 h-5" />
@@ -293,7 +293,11 @@ export default function Profile() {
                       placeholder="Tell the Beacon community about yourself..."
                       className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-beacon-500 transition-colors resize-none"
                     ></textarea>
-                    <div className="text-right text-[10px] text-neutral-600 mt-1 uppercase font-bold tracking-widest">
+                    <div
+                      className="text-right text-[10px] text-neutral-600 mt-1 uppercase font-bold tracking-widest"
+                      aria-live="polite"
+                      aria-atomic="true"
+                    >
                       {formData.bio.length} / 500
                     </div>
                   </div>
