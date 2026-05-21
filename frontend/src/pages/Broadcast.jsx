@@ -250,10 +250,10 @@ export default function Broadcast() {
                )}
 
                {/* Controls Overlay */}
-               <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-4 bg-neutral-900/90 backdrop-blur px-6 py-3 rounded-full border border-neutral-700 shadow-xl opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+               <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-4 bg-neutral-900/90 backdrop-blur px-6 py-3 rounded-full border border-neutral-700 shadow-xl opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-300">
                   <button
                     onClick={toggleMic}
-                    className={`p-2 rounded-full transition-colors tooltip ${isMuted ? 'bg-red-500 text-white hover:bg-red-600' : 'hover:bg-neutral-700 text-white'}`}
+                    className={`p-2 rounded-full transition-colors tooltip outline-none focus-visible:ring-2 focus-visible:ring-beacon-500 ${isMuted ? 'bg-red-500 text-white hover:bg-red-600' : 'hover:bg-neutral-700 text-white'}`}
                     title={isMuted ? "Unmute Mic" : "Mute Mic"}
                     aria-label={isMuted ? "Unmute Mic" : "Mute Mic"}
                   >
@@ -261,7 +261,7 @@ export default function Broadcast() {
                   </button>
                   <button
                     onClick={toggleCamera}
-                    className={`p-2 rounded-full transition-colors tooltip ${isCameraOff ? 'bg-red-500 text-white hover:bg-red-600' : 'hover:bg-neutral-700 text-white'}`}
+                    className={`p-2 rounded-full transition-colors tooltip outline-none focus-visible:ring-2 focus-visible:ring-beacon-500 ${isCameraOff ? 'bg-red-500 text-white hover:bg-red-600' : 'hover:bg-neutral-700 text-white'}`}
                     title={isCameraOff ? "Enable Camera" : "Disable Camera"}
                     aria-label={isCameraOff ? "Enable Camera" : "Disable Camera"}
                   >
@@ -269,7 +269,7 @@ export default function Broadcast() {
                   </button>
                   <button
                     onClick={toggleScreenShare}
-                    className={`p-2 rounded-full transition-colors tooltip ${isSharingScreen ? 'bg-beacon-600 text-white shadow-lg shadow-beacon-600/50' : 'hover:bg-neutral-700 text-white'}`}
+                    className={`p-2 rounded-full transition-colors tooltip outline-none focus-visible:ring-2 focus-visible:ring-beacon-500 ${isSharingScreen ? 'bg-beacon-600 text-white shadow-lg shadow-beacon-600/50' : 'hover:bg-neutral-700 text-white'}`}
                     title={isSharingScreen ? "Stop Sharing" : "Share Screen"}
                     aria-label={isSharingScreen ? "Stop Sharing" : "Share Screen"}
                   >
@@ -278,7 +278,7 @@ export default function Broadcast() {
                   <div className="w-px h-6 bg-neutral-700 mx-2"></div>
                   <button
                     onClick={() => setIsSettingsOpen(true)}
-                    className="p-2 hover:bg-neutral-700 rounded-full transition-colors text-white tooltip"
+                    className="p-2 hover:bg-neutral-700 rounded-full transition-colors text-white tooltip outline-none focus-visible:ring-2 focus-visible:ring-beacon-500"
                     title="Settings"
                     aria-label="Settings"
                   >
@@ -296,7 +296,11 @@ export default function Broadcast() {
                   <div>
                     <div className="flex justify-between items-center mb-2">
                       <label htmlFor="stream-title" className="block text-sm font-medium text-neutral-400">Title</label>
-                      <span className={`text-[10px] font-mono font-bold ${title.length >= 90 ? 'text-beacon-500' : 'text-neutral-600'}`}>
+                      <span
+                        className={`text-[10px] font-mono font-bold ${title.length >= 90 ? 'text-beacon-500' : 'text-neutral-600'}`}
+                        aria-live="polite"
+                        aria-atomic="true"
+                      >
                         {title.length}/100
                       </span>
                     </div>
@@ -313,7 +317,11 @@ export default function Broadcast() {
                   <div>
                     <div className="flex justify-between items-center mb-2">
                       <label htmlFor="stream-tags" className="block text-sm font-medium text-neutral-400">Tags</label>
-                      <span className={`text-[10px] font-mono font-bold ${tags.length >= 90 ? 'text-beacon-500' : 'text-neutral-600'}`}>
+                      <span
+                        className={`text-[10px] font-mono font-bold ${tags.length >= 90 ? 'text-beacon-500' : 'text-neutral-600'}`}
+                        aria-live="polite"
+                        aria-atomic="true"
+                      >
                         {tags.length}/100
                       </span>
                     </div>
