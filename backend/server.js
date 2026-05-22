@@ -213,6 +213,44 @@ const authenticateToken = (req, res, next) => {
   });
 };
 
+/**
+ * Sanitizes stream metadata for a specific user.
+ * Converts internal state (Set of likedBy) into numeric counts and a personalized boolean.
+ * @param {Object} streamInfo - The raw stream metadata.
+ * @param {string} userId - The identifier of the user (socket.username or socket.id).
+ * @returns {Object} Sanitized stream info for the client.
+ */
+const sanitizeStreamInfo = (streamInfo, userId) => {
+  if (!streamInfo) return null;
+  const { likedBy, ...rest } = streamInfo;
+  return {
+    ...rest,
+    likesCount: likedBy ? likedBy.size : 0,
+    hasLiked: likedBy ? likedBy.has(userId) : false
+  };
+};
+
+/**
+ * Broadcasts personalized stream metadata to all sockets in a room.
+ * This ensures each client knows their own 'hasLiked' status.
+ * @param {string} streamId - The room ID.
+ */
+const broadcastPersonalizedStreamInfo = (streamId) => {
+  const info = activeStreams.get(streamId);
+  if (!info) return;
+
+  const room = io.sockets.adapter.rooms.get(streamId);
+  if (!room) return;
+
+  for (const socketId of room) {
+    const socket = io.sockets.sockets.get(socketId);
+    if (socket) {
+      const userId = socket.isAuthenticated ? socket.username : socket.id;
+      socket.emit('stream-info-updated', sanitizeStreamInfo(info, userId));
+    }
+  }
+};
+
 // Helper to distribute credits to a stream's squad and notify online members.
 // 20% of the amount is split among active relayers, and 80% is split among the squad.
 const distributeCreditsToStream = (streamId, amount, tipper = null) => {
@@ -333,9 +371,11 @@ app.get('/api/streams/:streamId', (req, res) => {
   }
 
   const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
+  // Note: API response uses a generic 'null' for userId as it's unauthenticated context here.
+  // Real-time updates via Socket.io will provide personalized hasLiked status.
   res.json({
     id: streamId,
-    ...info,
+    ...sanitizeStreamInfo(info, null),
     viewers: viewersCount
   });
 });
@@ -480,7 +520,8 @@ app.patch('/api/users/profile', authenticateToken, (req, res) => {
     if (activeStreams.has(username)) {
       const info = activeStreams.get(username);
       info.avatar = updatedUser.avatar_url;
-      io.to(username).emit('stream-info-updated', info);
+      // Use personalized emission to ensure hasLiked status is preserved for all viewers
+      broadcastPersonalizedStreamInfo(username);
     }
 
     res.json({ success: true, user: updatedUser, message: 'Profile updated successfully' });
@@ -1021,7 +1062,8 @@ io.on('connection', (socket) => {
               title: 'Welcome to my stream!',
               tags: 'Beacon, P2P, Streaming',
               streamer: socket.username,
-              avatar: user ? user.avatar_url : null
+              avatar: user ? user.avatar_url : null,
+              likedBy: new Set()
             });
           }
         }
@@ -1032,6 +1074,13 @@ io.on('connection', (socket) => {
         // Broadcast updated participant count to the room (and acknowledged requester)
         const count = io.sockets.adapter.rooms.get(streamId)?.size || 0;
         io.to(streamId).emit('room-users-update', count);
+
+        // Send personalized stream info to the joining user
+        const info = activeStreams.get(streamId);
+        if (info) {
+          const userId = socket.isAuthenticated ? socket.username : socket.id;
+          socket.emit('stream-info-updated', sanitizeStreamInfo(info, userId));
+        }
 
         // Send current active poll to the joining user (sanitized)
         if (activePolls.has(streamId)) {
@@ -1350,9 +1399,28 @@ io.on('connection', (socket) => {
 
     activeStreams.set(streamId, streamInfo);
 
-    // Broadcast update to all viewers in the room
-    io.to(streamId).emit('stream-info-updated', streamInfo);
+    // Broadcast personalized update to all viewers in the room
+    broadcastPersonalizedStreamInfo(streamId);
     console.log(`[StreamInfo] Updated for ${streamId}:`, streamInfo);
+  });
+
+  socket.on('like-stream', () => {
+    const streamId = socket.currentRoom;
+    if (!streamId || !activeStreams.has(streamId)) return;
+
+    const info = activeStreams.get(streamId);
+    const userId = socket.isAuthenticated ? socket.username : socket.id;
+
+    if (!info.likedBy) info.likedBy = new Set();
+
+    if (info.likedBy.has(userId)) {
+      info.likedBy.delete(userId);
+    } else {
+      info.likedBy.add(userId);
+    }
+
+    // Broadcast personalized updates so everyone sees new count and their own state
+    broadcastPersonalizedStreamInfo(streamId);
   });
 
   // ------------------
