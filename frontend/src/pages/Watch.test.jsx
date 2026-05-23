@@ -250,4 +250,52 @@ describe('Watch Page', () => {
 
     expect(mockNavigate).toHaveBeenCalledWith('/');
   });
+
+  it('toggles like correctly and emits event', async () => {
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={['/watch/test-stream']}>
+          <Routes>
+            <Route path="/watch/:id" element={<Watch />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
+    const likeButton = screen.getByLabelText(/like stream/i);
+    await userEvent.click(likeButton);
+
+    expect(mockSocket.emit).toHaveBeenCalledWith('like-stream', { streamId: 'test-stream' });
+
+    // Check for optimistic update (aria-label should change)
+    expect(screen.getByLabelText(/unlike stream/i)).toBeInTheDocument();
+  });
+
+  it('updates like count when receiving socket event', async () => {
+    let streamInfoCallback;
+    mockSocket.on.mockImplementation((event, cb) => {
+      if (event === 'stream-info-updated') {
+        streamInfoCallback = cb;
+      }
+    });
+
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={['/watch/test-stream']}>
+          <Routes>
+            <Route path="/watch/:id" element={<Watch />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
+    // Initial count should be 0
+    expect(screen.getByText('0')).toBeInTheDocument();
+
+    act(() => {
+      streamInfoCallback({ likeCount: 42 });
+    });
+
+    expect(screen.getByText('42')).toBeInTheDocument();
+  });
 });

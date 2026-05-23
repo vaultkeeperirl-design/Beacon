@@ -313,10 +313,12 @@ app.get('/api/streams', (req, res) => {
     if (streams.length >= limit) break;
 
     const viewersCount = io.sockets.adapter.rooms.get(id)?.size || 0;
+    const { likedBy, ...safeInfo } = info;
     streams.push({
       id,
-      ...info,
-      viewers: viewersCount
+      ...safeInfo,
+      viewers: viewersCount,
+      likeCount: likedBy ? likedBy.size : 0
     });
   }
 
@@ -333,10 +335,12 @@ app.get('/api/streams/:streamId', (req, res) => {
   }
 
   const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
+  const { likedBy, ...safeInfo } = info;
   res.json({
     id: streamId,
-    ...info,
-    viewers: viewersCount
+    ...safeInfo,
+    viewers: viewersCount,
+    likeCount: likedBy ? likedBy.size : 0
   });
 });
 
@@ -1021,7 +1025,8 @@ io.on('connection', (socket) => {
               title: 'Welcome to my stream!',
               tags: 'Beacon, P2P, Streaming',
               streamer: socket.username,
-              avatar: user ? user.avatar_url : null
+              avatar: user ? user.avatar_url : null,
+              likedBy: new Set()
             });
           }
         }
@@ -1329,6 +1334,31 @@ io.on('connection', (socket) => {
   });
 
   // --- Stream Metadata ---
+  socket.on('like-stream', ({ streamId }) => {
+    if (!streamId || socket.currentRoom !== streamId) return;
+
+    const info = activeStreams.get(streamId);
+    if (!info) return;
+
+    if (!info.likedBy) {
+      info.likedBy = new Set();
+    }
+
+    const voterId = socket.isAuthenticated ? socket.username : socket.id;
+
+    if (info.likedBy.has(voterId)) {
+      info.likedBy.delete(voterId);
+    } else {
+      info.likedBy.add(voterId);
+    }
+
+    const { likedBy, ...safeInfo } = info;
+    io.to(streamId).emit('stream-info-updated', {
+      ...safeInfo,
+      likeCount: info.likedBy.size
+    });
+  });
+
   socket.on('update-stream-info', ({ streamId, title, tags }) => {
     if (!streamId || socket.currentRoom !== streamId) return;
 
@@ -1351,7 +1381,11 @@ io.on('connection', (socket) => {
     activeStreams.set(streamId, streamInfo);
 
     // Broadcast update to all viewers in the room
-    io.to(streamId).emit('stream-info-updated', streamInfo);
+    const { likedBy, ...safeInfo } = streamInfo;
+    io.to(streamId).emit('stream-info-updated', {
+      ...safeInfo,
+      likeCount: likedBy ? likedBy.size : 0
+    });
     console.log(`[StreamInfo] Updated for ${streamId}:`, streamInfo);
   });
 
