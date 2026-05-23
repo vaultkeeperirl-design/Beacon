@@ -40,6 +40,10 @@
 **Learning:** For fields with backend-enforced length constraints (like stream titles and tags), providing a real-time character counter in the UI is essential for a smooth user experience. This prevents users from being surprised by silent truncation or error messages upon submission.
 **Action:** Always pair `maxLength` attributes on input fields with a visible character counter that provides real-time feedback as the user types.
 
+## 2024-05-30 - Password Visibility Toggle UX
+**Learning:** A password visibility toggle (using Lucide's Eye/EyeOff icons) is a high-impact micro-UX win that reduces user frustration during authentication. To ensure it remains accessible, the toggle button must have an explicit `aria-label` that updates with the state and should use `focus-within:ring-2` on the container to provide a clear focus indicator for keyboard users.
+**Action:** Always implement a password visibility toggle for authentication forms, ensuring the icon button is keyboard-navigable and provides clear ARIA feedback.
+
 ## 2024-05-18 - Added CTA to Following page empty state
 **Learning:** The "Following" page had plain text empty states that didn't provide a clear next step for users. Using empty states as an opportunity to guide users (e.g., to the "Browse" page to discover channels) improves user flow and retention.
 **Action:** Always include a relevant Call-to-Action (CTA) and clear icons in empty states to make them helpful and engaging, reducing dead-ends in the application flow.
