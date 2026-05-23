@@ -313,10 +313,13 @@ app.get('/api/streams', (req, res) => {
     if (streams.length >= limit) break;
 
     const viewersCount = io.sockets.adapter.rooms.get(id)?.size || 0;
+    // ⚡ Performance Optimization: Don't leak the likedBy Set to the API
+    const { likedBy, ...safeInfo } = info;
     streams.push({
       id,
-      ...info,
-      viewers: viewersCount
+      ...safeInfo,
+      viewers: viewersCount,
+      likeCount: likedBy?.size || 0
     });
   }
 
@@ -333,10 +336,13 @@ app.get('/api/streams/:streamId', (req, res) => {
   }
 
   const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
+  // ⚡ Performance Optimization: Don't leak the likedBy Set to the API
+  const { likedBy, ...safeInfo } = info;
   res.json({
     id: streamId,
-    ...info,
-    viewers: viewersCount
+    ...safeInfo,
+    viewers: viewersCount,
+    likeCount: likedBy?.size || 0
   });
 });
 
@@ -480,7 +486,15 @@ app.patch('/api/users/profile', authenticateToken, (req, res) => {
     if (activeStreams.has(username)) {
       const info = activeStreams.get(username);
       info.avatar = updatedUser.avatar_url;
-      io.to(username).emit('stream-info-updated', info);
+
+      // 🌉 Bridge: Ensure internal state like likedBy is not leaked and correctly serialized
+      const { likedBy, ...safeInfo } = info;
+      const infoWithCount = {
+        ...safeInfo,
+        likeCount: likedBy?.size || 0
+      };
+
+      io.to(username).emit('stream-info-updated', infoWithCount);
     }
 
     res.json({ success: true, user: updatedUser, message: 'Profile updated successfully' });
@@ -1021,7 +1035,8 @@ io.on('connection', (socket) => {
               title: 'Welcome to my stream!',
               tags: 'Beacon, P2P, Streaming',
               streamer: socket.username,
-              avatar: user ? user.avatar_url : null
+              avatar: user ? user.avatar_url : null,
+              likedBy: new Set() // 🌊 Bridge: Initialize like tracking
             });
           }
         }
@@ -1108,6 +1123,28 @@ io.on('connection', (socket) => {
       text,
       color: safeColor,
       senderId: socket.id
+    });
+  });
+
+  socket.on('like-stream', ({ streamId }) => {
+    if (!streamId || socket.currentRoom !== streamId) return;
+
+    const stream = activeStreams.get(streamId);
+    if (!stream) return;
+
+    // 🌉 Bridge: Identify user for session-based features using auth state
+    const voterId = socket.isAuthenticated ? socket.username : socket.id;
+
+    if (stream.likedBy.has(voterId)) {
+      stream.likedBy.delete(voterId);
+    } else {
+      stream.likedBy.add(voterId);
+    }
+
+    // Broadcast only the count to viewers (Sets do not serialize to JSON)
+    io.to(streamId).emit('like-count-updated', {
+      streamId,
+      likeCount: stream.likedBy.size
     });
   });
 
@@ -1350,8 +1387,15 @@ io.on('connection', (socket) => {
 
     activeStreams.set(streamId, streamInfo);
 
+    // 🌉 Bridge: Ensure internal state like likedBy is not leaked and correctly serialized
+    const { likedBy, ...safeInfo } = streamInfo;
+    const infoWithCount = {
+      ...safeInfo,
+      likeCount: likedBy?.size || 0
+    };
+
     // Broadcast update to all viewers in the room
-    io.to(streamId).emit('stream-info-updated', streamInfo);
+    io.to(streamId).emit('stream-info-updated', infoWithCount);
     console.log(`[StreamInfo] Updated for ${streamId}:`, streamInfo);
   });
 
