@@ -22,8 +22,10 @@ export default function Watch() {
   const [streamInfo, setStreamInfo] = useState({
     title: 'Building a P2P streaming app from scratch',
     tags: 'P2P, Decentralized, WebRTC, React, Coding, Open Source',
-    streamer: id
+    streamer: id,
+    likeCount: 0
   });
+  const [isLiked, setIsLiked] = useState(false);
   const navigate = useNavigate();
   // Using useP2PSettings to avoid re-rendering the whole page every second when stats update
   const { setCurrentStreamId } = useP2PSettings();
@@ -78,6 +80,12 @@ export default function Watch() {
   }, [remoteStream]);
 
   useEffect(() => {
+    const liked = localStorage.getItem(`liked_${id}`);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setIsLiked(liked === 'true');
+  }, [id]);
+
+  useEffect(() => {
     if (socket && id && username) {
       socket.emit('join-stream', { streamId: id, username: username });
 
@@ -124,6 +132,15 @@ export default function Watch() {
         isLive: true,
         category: 'Software Development'
       });
+    }
+  };
+
+  const handleLike = () => {
+    if (socket) {
+      socket.emit('like-stream', { streamId: id });
+      const newState = !isLiked;
+      setIsLiked(newState);
+      localStorage.setItem(`liked_${id}`, newState.toString());
     }
   };
 
@@ -183,11 +200,15 @@ export default function Watch() {
                   <span>{isFollowed ? 'Following' : 'Follow'}</span>
                 </button>
                 <button
-                  className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700"
+                  onClick={handleLike}
+                  className={`flex items-center gap-2 p-2.5 bg-neutral-800 hover:bg-neutral-700 rounded-lg transition-colors border border-neutral-700 ${isLiked ? 'text-beacon-500' : 'text-neutral-400 hover:text-white'}`}
                   aria-label="Like stream"
                   title="Like stream"
                 >
-                  <ThumbsUp className="w-5 h-5" />
+                  <ThumbsUp className={`w-5 h-5 ${isLiked ? 'fill-current' : ''}`} />
+                  {streamInfo.likeCount > 0 && (
+                    <span className="text-sm font-bold pr-1">{streamInfo.likeCount}</span>
+                  )}
                 </button>
                 <button
                   onClick={handleShare}

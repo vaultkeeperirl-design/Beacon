@@ -68,6 +68,20 @@ const updateBroadcasterSession = (streamId, socketId, add) => {
   }
 };
 
+/**
+ * Sanitizes stream information for public transmission.
+ * Converts the native Set 'likedBy' into a numeric 'likeCount' to ensure
+ * compatibility with JSON serialization and avoid leaking user lists.
+ * @param {Object} info - The raw stream information from activeStreams.
+ * @returns {Object} A sanitized copy of the stream info.
+ */
+const getSanitizedStreamInfo = (info) => {
+  if (!info) return null;
+  const { likedBy, ...sanitized } = info;
+  sanitized.likeCount = (likedBy instanceof Set) ? likedBy.size : 0;
+  return sanitized;
+};
+
 // Prepared SQL Statements for Performance
 const updateCreditsStmt = db.prepare('UPDATE Users SET credits = credits + ? WHERE username = ?');
 const deductCreditsStmt = db.prepare('UPDATE Users SET credits = credits - ? WHERE username = ?');
@@ -315,7 +329,7 @@ app.get('/api/streams', (req, res) => {
     const viewersCount = io.sockets.adapter.rooms.get(id)?.size || 0;
     streams.push({
       id,
-      ...info,
+      ...getSanitizedStreamInfo(info),
       viewers: viewersCount
     });
   }
@@ -335,7 +349,7 @@ app.get('/api/streams/:streamId', (req, res) => {
   const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
   res.json({
     id: streamId,
-    ...info,
+    ...getSanitizedStreamInfo(info),
     viewers: viewersCount
   });
 });
@@ -480,7 +494,7 @@ app.patch('/api/users/profile', authenticateToken, (req, res) => {
     if (activeStreams.has(username)) {
       const info = activeStreams.get(username);
       info.avatar = updatedUser.avatar_url;
-      io.to(username).emit('stream-info-updated', info);
+      io.to(username).emit('stream-info-updated', getSanitizedStreamInfo(info));
     }
 
     res.json({ success: true, user: updatedUser, message: 'Profile updated successfully' });
@@ -1021,7 +1035,8 @@ io.on('connection', (socket) => {
               title: 'Welcome to my stream!',
               tags: 'Beacon, P2P, Streaming',
               streamer: socket.username,
-              avatar: user ? user.avatar_url : null
+              avatar: user ? user.avatar_url : null,
+              likedBy: new Set()
             });
           }
         }
@@ -1328,7 +1343,31 @@ io.on('connection', (socket) => {
     }
   });
 
-  // --- Stream Metadata ---
+  // --- Stream Metadata & Engagement ---
+  socket.on('like-stream', ({ streamId }) => {
+    if (!streamId || socket.currentRoom !== streamId) return;
+
+    const stream = activeStreams.get(streamId);
+    if (!stream) return;
+
+    // Initialize likedBy if missing (should be there from join/update-info)
+    if (!stream.likedBy) {
+      stream.likedBy = new Set();
+    }
+
+    // Identify user: authenticated username OR guest socket.id
+    const identifier = socket.isAuthenticated ? socket.username : socket.id;
+
+    if (stream.likedBy.has(identifier)) {
+      stream.likedBy.delete(identifier);
+    } else {
+      stream.likedBy.add(identifier);
+    }
+
+    // Broadcast updated stream info (sanitized) to everyone in the room
+    io.to(streamId).emit('stream-info-updated', getSanitizedStreamInfo(stream));
+  });
+
   socket.on('update-stream-info', ({ streamId, title, tags }) => {
     if (!streamId || socket.currentRoom !== streamId) return;
 
@@ -1345,13 +1384,14 @@ io.on('connection', (socket) => {
       ...existing,
       title: safeTitle,
       tags: safeTags,
-      streamer: socket.username
+      streamer: socket.username,
+      likedBy: existing.likedBy || new Set()
     };
 
     activeStreams.set(streamId, streamInfo);
 
     // Broadcast update to all viewers in the room
-    io.to(streamId).emit('stream-info-updated', streamInfo);
+    io.to(streamId).emit('stream-info-updated', getSanitizedStreamInfo(streamInfo));
     console.log(`[StreamInfo] Updated for ${streamId}:`, streamInfo);
   });
 
