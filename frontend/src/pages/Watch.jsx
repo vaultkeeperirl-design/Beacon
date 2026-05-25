@@ -19,6 +19,10 @@ export default function Watch() {
   const { username } = useP2PSettings();
   const [hasStarted, setHasStarted] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
+  const [isLiked, setIsLiked] = useState(() => {
+    // Initial state from localStorage for immediate visual sync
+    return localStorage.getItem(`liked_${id}`) === 'true';
+  });
   const [streamInfo, setStreamInfo] = useState({
     title: 'Building a P2P streaming app from scratch',
     tags: 'P2P, Decentralized, WebRTC, React, Coding, Open Source',
@@ -59,6 +63,9 @@ export default function Watch() {
   useEffect(() => {
     if (id) {
        setCurrentStreamId(id);
+       // Reset liked state when stream changes
+       // eslint-disable-next-line react-hooks/set-state-in-effect
+       setIsLiked(localStorage.getItem(`liked_${id}`) === 'true');
     }
     return () => {
        setCurrentStreamId(null);
@@ -127,6 +134,24 @@ export default function Watch() {
     }
   };
 
+  const handleLike = () => {
+    if (socket && id) {
+      const newLikedState = !isLiked;
+      setIsLiked(newLikedState);
+      localStorage.setItem(`liked_${id}`, newLikedState.toString());
+
+      // Generate or retrieve a persistent visitorId for guests to ensure
+      // consistency across refreshes/reconnects.
+      let visitorId = localStorage.getItem('beacon_visitor_id');
+      if (!visitorId) {
+        visitorId = `guest_${Math.random().toString(36).substring(2, 11)}_${Date.now()}`;
+        localStorage.setItem('beacon_visitor_id', visitorId);
+      }
+
+      socket.emit('like-stream', { streamId: id, visitorId });
+    }
+  };
+
   return (
     <div className="flex flex-col lg:flex-row gap-6 h-[calc(100vh-64px)] overflow-hidden">
       <div className="flex-1 flex flex-col h-full overflow-y-auto lg:overflow-hidden pb-20 lg:pb-0 pr-0 lg:pr-80">
@@ -183,11 +208,14 @@ export default function Watch() {
                   <span>{isFollowed ? 'Following' : 'Follow'}</span>
                 </button>
                 <button
-                  className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700"
-                  aria-label="Like stream"
-                  title="Like stream"
+                  onClick={handleLike}
+                  className={`p-2.5 bg-neutral-800 hover:bg-neutral-700 rounded-lg transition-colors border ${
+                    isLiked ? 'text-beacon-500 border-beacon-500/50 shadow-lg shadow-beacon-500/10' : 'text-neutral-400 hover:text-white border-neutral-700'
+                  }`}
+                  aria-label={isLiked ? "Unlike stream" : "Like stream"}
+                  title={isLiked ? "Unlike stream" : "Like stream"}
                 >
-                  <ThumbsUp className="w-5 h-5" />
+                  <ThumbsUp className={`w-5 h-5 ${isLiked ? 'fill-current' : ''}`} />
                 </button>
                 <button
                   onClick={handleShare}
