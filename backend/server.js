@@ -1,31 +1,32 @@
-const express = require('express');
-const path = require('path');
-const http = require('http');
-const { Server } = require('socket.io');
-const cors = require('cors');
-const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
-const crypto = require('crypto');
-const db = require('./db');
+const express = require("express");
+const path = require("path");
+const http = require("http");
+const { Server } = require("socket.io");
+const cors = require("cors");
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
+const crypto = require("crypto");
+const db = require("./db");
 
 // Load environment variables before initializing constants
-require('dotenv').config();
+require("dotenv").config();
 
 // Explicitly export JWT_SECRET for tests
-const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(64).toString('hex');
+const JWT_SECRET =
+  process.env.JWT_SECRET || crypto.randomBytes(64).toString("hex");
 
 const app = express();
 // 🛡️ SECURITY: Disable x-powered-by header to prevent leaking technology stack info
-app.disable('x-powered-by');
+app.disable("x-powered-by");
 app.use(express.json());
 app.use(cors());
 
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
-    origin: '*',
-    methods: ['GET', 'POST']
-  }
+    origin: "*",
+    methods: ["GET", "POST"],
+  },
 });
 
 // Track active streams (where host is present)
@@ -69,17 +70,39 @@ const updateBroadcasterSession = (streamId, socketId, add) => {
 };
 
 // Prepared SQL Statements for Performance
-const updateCreditsStmt = db.prepare('UPDATE Users SET credits = credits + ? WHERE username = ?');
-const deductCreditsStmt = db.prepare('UPDATE Users SET credits = credits - ? WHERE username = ?');
-const deductCreditsWithCheckStmt = db.prepare('UPDATE Users SET credits = credits - ? WHERE username = ? AND credits >= ?');
-const getCreditsStmt = db.prepare('SELECT credits FROM Users WHERE username = ?');
-const getUserStmt = db.prepare('SELECT id, username, avatar_url, bio, follower_count, (SELECT COUNT(*) FROM Follows WHERE follower_id = Users.id) AS following_count FROM Users WHERE username = ?');
-const getUserWithHashStmt = db.prepare('SELECT * FROM Users WHERE username = ?');
-const updateProfileStmt = db.prepare('UPDATE Users SET bio = ?, avatar_url = ? WHERE username = ?');
-const checkFollowStmt = db.prepare('SELECT * FROM Follows WHERE follower_id = ? AND followee_id = ?');
-const insertFollowStmt = db.prepare('INSERT INTO Follows (follower_id, followee_id) VALUES (?, ?)');
-const deleteFollowStmt = db.prepare('DELETE FROM Follows WHERE follower_id = ? AND followee_id = ?');
-const updateFollowerCountStmt = db.prepare('UPDATE Users SET follower_count = follower_count + ? WHERE id = ?');
+const updateCreditsStmt = db.prepare(
+  "UPDATE Users SET credits = credits + ? WHERE username = ?",
+);
+const deductCreditsStmt = db.prepare(
+  "UPDATE Users SET credits = credits - ? WHERE username = ?",
+);
+const deductCreditsWithCheckStmt = db.prepare(
+  "UPDATE Users SET credits = credits - ? WHERE username = ? AND credits >= ?",
+);
+const getCreditsStmt = db.prepare(
+  "SELECT credits FROM Users WHERE username = ?",
+);
+const getUserStmt = db.prepare(
+  "SELECT id, username, avatar_url, bio, follower_count, (SELECT COUNT(*) FROM Follows WHERE follower_id = Users.id) AS following_count FROM Users WHERE username = ?",
+);
+const getUserWithHashStmt = db.prepare(
+  "SELECT * FROM Users WHERE username = ?",
+);
+const updateProfileStmt = db.prepare(
+  "UPDATE Users SET bio = ?, avatar_url = ? WHERE username = ?",
+);
+const checkFollowStmt = db.prepare(
+  "SELECT * FROM Follows WHERE follower_id = ? AND followee_id = ?",
+);
+const insertFollowStmt = db.prepare(
+  "INSERT INTO Follows (follower_id, followee_id) VALUES (?, ?)",
+);
+const deleteFollowStmt = db.prepare(
+  "DELETE FROM Follows WHERE follower_id = ? AND followee_id = ?",
+);
+const updateFollowerCountStmt = db.prepare(
+  "UPDATE Users SET follower_count = follower_count + ? WHERE id = ?",
+);
 const getFollowersStmt = db.prepare(`
   SELECT u.id, u.username, u.avatar_url, u.bio, u.follower_count
   FROM Users u
@@ -94,7 +117,9 @@ const getFollowingStmt = db.prepare(`
   JOIN Users follower ON follower.id = f.follower_id
   WHERE follower.username = ?
 `);
-const registerUserStmt = db.prepare('INSERT INTO Users (username, password_hash, avatar_url, bio, credits) VALUES (?, ?, ?, ?, ?)');
+const registerUserStmt = db.prepare(
+  "INSERT INTO Users (username, password_hash, avatar_url, bio, credits) VALUES (?, ?, ?, ?, ?)",
+);
 
 /**
  * Forcefully ends an active poll for a stream and optionally notifies viewers.
@@ -111,11 +136,32 @@ const cleanupPoll = (streamId, notifyViewers = false) => {
     if (notifyViewers) {
       const { voters: _v, timeoutId: _t, ...pollData } = poll;
       pollData.isActive = false;
-      io.to(streamId).emit('poll-ended', pollData);
+      io.to(streamId).emit("poll-ended", pollData);
     }
 
     activePolls.delete(streamId);
   }
+};
+
+/**
+ * Sanitizes stream info for transmission, converting the likedBy Set to a count
+ * and calculating current viewer count.
+ * @param {string} streamId - The ID of the stream.
+ * @returns {Object|null} Sanitized stream info or null if stream not found.
+ */
+const getSanitizedStreamInfo = (streamId) => {
+  const info = activeStreams.get(streamId);
+  if (!info) return null;
+
+  const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
+  const { likedBy, ...safeInfo } = info;
+
+  return {
+    id: streamId,
+    ...safeInfo,
+    viewers: viewersCount,
+    likeCount: likedBy ? likedBy.size : 0,
+  };
 };
 
 /**
@@ -171,23 +217,25 @@ const updateSingleUserCreditsTx = db.transaction((username, amount) => {
   return getCreditsStmt.get(username);
 });
 
-const revenueTx = db.transaction((tipper, amount, squad, relayers, relayTotal, squadTotal) => {
-  if (tipper) {
-    // ⚡ Performance Optimization: Merge balance check and deduction into a single atomic UPDATE.
-    const info = deductCreditsWithCheckStmt.run(amount, tipper, amount);
-    if (info.changes === 0) {
-      throw new Error('INSUFFICIENT_FUNDS');
+const revenueTx = db.transaction(
+  (tipper, amount, squad, relayers, relayTotal, squadTotal) => {
+    if (tipper) {
+      // ⚡ Performance Optimization: Merge balance check and deduction into a single atomic UPDATE.
+      const info = deductCreditsWithCheckStmt.run(amount, tipper, amount);
+      if (info.changes === 0) {
+        throw new Error("INSUFFICIENT_FUNDS");
+      }
     }
-  }
 
-  const results = [];
-  // Distribute 80% to squad
-  results.push(...distributeCredits(squad, squadTotal));
-  // Distribute 20% to relayers
-  results.push(...distributeCredits(relayers, relayTotal));
+    const results = [];
+    // Distribute 80% to squad
+    results.push(...distributeCredits(squad, squadTotal));
+    // Distribute 20% to relayers
+    results.push(...distributeCredits(relayers, relayTotal));
 
-  return results;
-});
+    return results;
+  },
+);
 
 const followTx = db.transaction((followerId, followeeId) => {
   insertFollowStmt.run(followerId, followeeId);
@@ -201,13 +249,13 @@ const unfollowTx = db.transaction((followerId, followeeId) => {
 
 // Auth Middleware
 const authenticateToken = (req, res, next) => {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
+  const authHeader = req.headers["authorization"];
+  const token = authHeader && authHeader.split(" ")[1];
 
-  if (!token) return res.status(401).json({ error: 'Access denied' });
+  if (!token) return res.status(401).json({ error: "Access denied" });
 
   jwt.verify(token, JWT_SECRET, (err, user) => {
-    if (err) return res.status(403).json({ error: 'Invalid token' });
+    if (err) return res.status(403).json({ error: "Invalid token" });
     req.user = user;
     next();
   });
@@ -216,7 +264,9 @@ const authenticateToken = (req, res, next) => {
 // Helper to distribute credits to a stream's squad and notify online members.
 // 20% of the amount is split among active relayers, and 80% is split among the squad.
 const distributeCreditsToStream = (streamId, amount, tipper = null) => {
-  const squad = streamSquads.get(streamId) || [{ username: streamId, split: 100 }];
+  const squad = streamSquads.get(streamId) || [
+    { username: streamId, split: 100 },
+  ];
   const mesh = streamMeshTopology.get(streamId);
 
   // ⚡ Performance Optimization: Check relayer splits cache (2s TTL)
@@ -225,7 +275,7 @@ const distributeCreditsToStream = (streamId, amount, tipper = null) => {
   let relayers = [];
   let totalRelayBandwidth = 0;
 
-  if (cached && (now - cached.timestamp < 2000)) {
+  if (cached && now - cached.timestamp < 2000) {
     relayers = cached.relayers;
     totalRelayBandwidth = cached.totalRelayBandwidth;
   } else {
@@ -246,9 +296,17 @@ const distributeCreditsToStream = (streamId, amount, tipper = null) => {
           if (accountName) node.accountName = accountName; // Cache for next time
         }
 
-        if (!node.isBroadcaster && accountName && node.metrics && node.metrics.uploadMbps > 0) {
+        if (
+          !node.isBroadcaster &&
+          accountName &&
+          node.metrics &&
+          node.metrics.uploadMbps > 0
+        ) {
           const bandwidth = node.metrics.uploadMbps;
-          relayerContributions.set(accountName, (relayerContributions.get(accountName) || 0) + bandwidth);
+          relayerContributions.set(
+            accountName,
+            (relayerContributions.get(accountName) || 0) + bandwidth,
+          );
           totalRelayBandwidth += bandwidth;
         }
       }
@@ -262,16 +320,27 @@ const distributeCreditsToStream = (streamId, amount, tipper = null) => {
     }
 
     // Update cache
-    relayerSplitsCache.set(streamId, { relayers, totalRelayBandwidth, timestamp: now });
+    relayerSplitsCache.set(streamId, {
+      relayers,
+      totalRelayBandwidth,
+      timestamp: now,
+    });
   }
 
-  const RELAY_PORTION = 0.20;
+  const RELAY_PORTION = 0.2;
   const relayTotal = amount * RELAY_PORTION;
   const hasRelayers = totalRelayBandwidth > 0;
   const squadTotal = amount - (hasRelayers ? relayTotal : 0);
 
   try {
-    const updates = revenueTx(tipper, amount, squad, relayers, relayTotal, squadTotal);
+    const updates = revenueTx(
+      tipper,
+      amount,
+      squad,
+      relayers,
+      relayTotal,
+      squadTotal,
+    );
 
     // ⚡ Performance Optimization: Deduplicate wallet update emissions.
     // If a user is both a squad member and a relayer, aggregate their final balance
@@ -283,7 +352,7 @@ const distributeCreditsToStream = (streamId, amount, tipper = null) => {
 
     // Emit updates after successful transaction to prevent state desync
     for (const [username, balance] of uniqueUpdates.entries()) {
-      io.to(`user:${username}`).emit('wallet-update', { balance });
+      io.to(`user:${username}`).emit("wallet-update", { balance });
     }
   } catch (err) {
     console.error(`Failed to distribute credits for stream ${streamId}:`, err);
@@ -294,7 +363,7 @@ const distributeCreditsToStream = (streamId, amount, tipper = null) => {
 // REST API Endpoints
 
 // Get Active Streams
-app.get('/api/streams', (req, res) => {
+app.get("/api/streams", (req, res) => {
   const limit = parseInt(req.query.limit) || 100;
   const offset = parseInt(req.query.offset) || 0;
 
@@ -305,53 +374,56 @@ app.get('/api/streams', (req, res) => {
   // Using Array.from(activeStreams.entries()) creates a full intermediate array (O(N)),
   // which causes memory pressure and CPU spikes as the number of streams grows.
   // This for...of loop iterates only up to (offset + limit), achieving O(offset + limit).
-  for (const [id, info] of activeStreams) {
+  for (const [id, _info] of activeStreams) {
     if (skipped < offset) {
       skipped++;
       continue;
     }
     if (streams.length >= limit) break;
 
-    const viewersCount = io.sockets.adapter.rooms.get(id)?.size || 0;
-    streams.push({
-      id,
-      ...info,
-      viewers: viewersCount
-    });
+    const sanitizedInfo = getSanitizedStreamInfo(id);
+    if (sanitizedInfo) {
+      streams.push(sanitizedInfo);
+    }
   }
 
   res.json(streams);
 });
 
 // Get Stream Detail
-app.get('/api/streams/:streamId', (req, res) => {
+app.get("/api/streams/:streamId", (req, res) => {
   const { streamId } = req.params;
-  const info = activeStreams.get(streamId);
+  const sanitizedInfo = getSanitizedStreamInfo(streamId);
 
-  if (!info) {
-    return res.status(404).json({ error: 'Stream not found or offline' });
+  if (!sanitizedInfo) {
+    return res.status(404).json({ error: "Stream not found or offline" });
   }
 
-  const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
-  res.json({
-    id: streamId,
-    ...info,
-    viewers: viewersCount
-  });
+  res.json(sanitizedInfo);
 });
 
 // Register
-app.post('/api/auth/register', async (req, res) => {
+app.post("/api/auth/register", async (req, res) => {
   const { username, password } = req.body;
-  if (!username || !password) return res.status(400).json({ error: 'Username and password required' });
+  if (!username || !password)
+    return res.status(400).json({ error: "Username and password required" });
 
   // Input Validation
-  if (typeof username !== 'string' || !/^[a-zA-Z0-9]+$/.test(username) || username.length < 3 || username.length > 30) {
-    return res.status(400).json({ error: 'Username must be 3-30 alphanumeric characters' });
+  if (
+    typeof username !== "string" ||
+    !/^[a-zA-Z0-9]+$/.test(username) ||
+    username.length < 3 ||
+    username.length > 30
+  ) {
+    return res
+      .status(400)
+      .json({ error: "Username must be 3-30 alphanumeric characters" });
   }
 
-  if (typeof password !== 'string' || password.length < 6) {
-    return res.status(400).json({ error: 'Password must be at least 6 characters long' });
+  if (typeof password !== "string" || password.length < 6) {
+    return res
+      .status(400)
+      .json({ error: "Password must be at least 6 characters long" });
   }
 
   try {
@@ -361,18 +433,40 @@ app.post('/api/auth/register', async (req, res) => {
     const defaultAvatar = null;
 
     try {
-      const info = registerUserStmt.run(username, password_hash, defaultAvatar, 'I love streaming on Beacon!', 0.0);
+      const info = registerUserStmt.run(
+        username,
+        password_hash,
+        defaultAvatar,
+        "I love streaming on Beacon!",
+        0.0,
+      );
 
-      const token = jwt.sign({ id: info.lastInsertRowid, username }, JWT_SECRET, { expiresIn: '24h' });
-      res.status(201).json({ token, user: { id: info.lastInsertRowid, username, avatar_url: defaultAvatar, bio: 'I love streaming on Beacon!', follower_count: 0, credits: 0.0 } });
+      const token = jwt.sign(
+        { id: info.lastInsertRowid, username },
+        JWT_SECRET,
+        { expiresIn: "24h" },
+      );
+      res
+        .status(201)
+        .json({
+          token,
+          user: {
+            id: info.lastInsertRowid,
+            username,
+            avatar_url: defaultAvatar,
+            bio: "I love streaming on Beacon!",
+            follower_count: 0,
+            credits: 0.0,
+          },
+        });
     } catch (err) {
-        if (err.message.includes('UNIQUE constraint failed')) {
-          return res.status(409).json({ error: 'Username already exists' });
-        }
-        return res.status(500).json({ error: 'Database error' });
+      if (err.message.includes("UNIQUE constraint failed")) {
+        return res.status(409).json({ error: "Username already exists" });
+      }
+      return res.status(500).json({ error: "Database error" });
     }
   } catch (error) {
-    res.status(500).json({ error: 'Server error' });
+    res.status(500).json({ error: "Server error" });
   }
 });
 
@@ -380,17 +474,20 @@ app.post('/api/auth/register', async (req, res) => {
 const loginRateLimit = new Map();
 
 // Cleanup stale rate limit entries every 15 minutes
-setInterval(() => {
-  const now = Date.now();
-  for (const [ip, data] of loginRateLimit.entries()) {
-    if (now > data.resetTime) {
-      loginRateLimit.delete(ip);
+setInterval(
+  () => {
+    const now = Date.now();
+    for (const [ip, data] of loginRateLimit.entries()) {
+      if (now > data.resetTime) {
+        loginRateLimit.delete(ip);
+      }
     }
-  }
-}, 15 * 60 * 1000).unref();
+  },
+  15 * 60 * 1000,
+).unref();
 
 // Login
-app.post('/api/auth/login', async (req, res) => {
+app.post("/api/auth/login", async (req, res) => {
   const ip = req.ip || req.connection.remoteAddress;
   const now = Date.now();
   const windowMs = 15 * 60 * 1000; // 15 minutes
@@ -403,13 +500,15 @@ app.post('/api/auth/login', async (req, res) => {
   }
 
   if (rateData.attempts >= maxAttempts) {
-    return res.status(429).json({ error: 'Too many login attempts. Please try again later.' });
+    return res
+      .status(429)
+      .json({ error: "Too many login attempts. Please try again later." });
   }
 
   const { username, password } = req.body;
   if (!username || !password) {
     rateData.attempts++;
-    return res.status(400).json({ error: 'Username and password required' });
+    return res.status(400).json({ error: "Username and password required" });
   }
 
   try {
@@ -417,48 +516,56 @@ app.post('/api/auth/login', async (req, res) => {
 
     if (!user) {
       rateData.attempts++;
-      return res.status(401).json({ error: 'Invalid credentials' });
+      return res.status(401).json({ error: "Invalid credentials" });
     }
 
     const validPassword = await bcrypt.compare(password, user.password_hash);
     if (!validPassword) {
       rateData.attempts++;
-      return res.status(401).json({ error: 'Invalid credentials' });
+      return res.status(401).json({ error: "Invalid credentials" });
     }
 
     // Success: clear rate limit
     loginRateLimit.delete(ip);
 
-    const token = jwt.sign({ id: user.id, username: user.username }, JWT_SECRET, { expiresIn: '24h' });
+    const token = jwt.sign(
+      { id: user.id, username: user.username },
+      JWT_SECRET,
+      { expiresIn: "24h" },
+    );
 
     // Don't send password hash back
     const { password_hash, ...safeUser } = user;
     res.json({ token, user: safeUser });
   } catch (err) {
-      res.status(500).json({ error: 'Database error' });
+    res.status(500).json({ error: "Database error" });
   }
 });
 
 // Update User Profile
-app.patch('/api/users/profile', authenticateToken, (req, res) => {
+app.patch("/api/users/profile", authenticateToken, (req, res) => {
   const { bio, avatar_url } = req.body;
   const username = req.user.username;
 
   if (bio !== undefined) {
-    if (typeof bio !== 'string') {
-      return res.status(400).json({ error: 'Bio must be a string' });
+    if (typeof bio !== "string") {
+      return res.status(400).json({ error: "Bio must be a string" });
     }
     if (bio.length > 500) {
-      return res.status(400).json({ error: 'Bio cannot exceed 500 characters' });
+      return res
+        .status(400)
+        .json({ error: "Bio cannot exceed 500 characters" });
     }
   }
 
   if (avatar_url !== undefined) {
-    if (avatar_url !== null && typeof avatar_url !== 'string') {
-      return res.status(400).json({ error: 'Avatar URL must be a string or null' });
+    if (avatar_url !== null && typeof avatar_url !== "string") {
+      return res
+        .status(400)
+        .json({ error: "Avatar URL must be a string or null" });
     }
-    if (typeof avatar_url === 'string' && avatar_url.length > 1000) {
-      return res.status(400).json({ error: 'Avatar URL is too long' });
+    if (typeof avatar_url === "string" && avatar_url.length > 1000) {
+      return res.status(400).json({ error: "Avatar URL is too long" });
     }
   }
 
@@ -466,11 +573,12 @@ app.patch('/api/users/profile', authenticateToken, (req, res) => {
     const currentUser = getUserStmt.get(username);
 
     if (!currentUser) {
-      return res.status(404).json({ error: 'User not found' });
+      return res.status(404).json({ error: "User not found" });
     }
 
     const newBio = bio !== undefined ? bio : currentUser.bio;
-    const newAvatarUrl = avatar_url !== undefined ? avatar_url : currentUser.avatar_url;
+    const newAvatarUrl =
+      avatar_url !== undefined ? avatar_url : currentUser.avatar_url;
 
     updateProfileStmt.run(newBio, newAvatarUrl, username);
 
@@ -480,29 +588,38 @@ app.patch('/api/users/profile', authenticateToken, (req, res) => {
     if (activeStreams.has(username)) {
       const info = activeStreams.get(username);
       info.avatar = updatedUser.avatar_url;
-      io.to(username).emit('stream-info-updated', info);
+      io.to(username).emit(
+        "stream-info-updated",
+        getSanitizedStreamInfo(username),
+      );
     }
 
-    res.json({ success: true, user: updatedUser, message: 'Profile updated successfully' });
+    res.json({
+      success: true,
+      user: updatedUser,
+      message: "Profile updated successfully",
+    });
   } catch (err) {
-    console.error('Profile update failed:', err);
-    res.status(500).json({ error: 'Database error' });
+    console.error("Profile update failed:", err);
+    res.status(500).json({ error: "Database error" });
   }
 });
 
 // Delete User Account
-app.delete('/api/users/:username', authenticateToken, (req, res) => {
+app.delete("/api/users/:username", authenticateToken, (req, res) => {
   const usernameToDelete = req.params.username;
   const requestingUsername = req.user.username;
 
   if (usernameToDelete !== requestingUsername) {
-    return res.status(403).json({ error: 'Forbidden: You can only delete your own account' });
+    return res
+      .status(403)
+      .json({ error: "Forbidden: You can only delete your own account" });
   }
 
   try {
     const user = getUserStmt.get(usernameToDelete);
     if (!user) {
-      return res.status(404).json({ error: 'User not found' });
+      return res.status(404).json({ error: "User not found" });
     }
 
     // Permanently delete the user account
@@ -511,77 +628,85 @@ app.delete('/api/users/:username', authenticateToken, (req, res) => {
     db.transaction(() => {
       // 🌉 Bridge: Maintain follower_count integrity for others when this user is deleted.
       // Find all users this user was following and decrement their follower counts.
-      const following = db.prepare('SELECT followee_id FROM Follows WHERE follower_id = ?').all(user.id);
+      const following = db
+        .prepare("SELECT followee_id FROM Follows WHERE follower_id = ?")
+        .all(user.id);
       for (const f of following) {
         updateFollowerCountStmt.run(-1, f.followee_id);
       }
 
-      db.prepare('DELETE FROM Follows WHERE follower_id = ? OR followee_id = ?').run(user.id, user.id);
-      db.prepare('DELETE FROM Users WHERE id = ?').run(user.id);
+      db.prepare(
+        "DELETE FROM Follows WHERE follower_id = ? OR followee_id = ?",
+      ).run(user.id, user.id);
+      db.prepare("DELETE FROM Users WHERE id = ?").run(user.id);
     })();
 
-    res.json({ success: true, message: 'Account permanently deleted' });
+    res.json({ success: true, message: "Account permanently deleted" });
   } catch (err) {
-    console.error('Account deletion failed:', err);
-    res.status(500).json({ error: 'Database error' });
+    console.error("Account deletion failed:", err);
+    res.status(500).json({ error: "Database error" });
   }
 });
 
 // Get Followers List
-app.get('/api/users/:username/followers', (req, res) => {
+app.get("/api/users/:username/followers", (req, res) => {
   try {
     const followers = getFollowersStmt.all(req.params.username);
     res.json(followers);
   } catch (err) {
-    console.error('Get followers error:', err);
-    res.status(500).json({ error: 'Database error' });
+    console.error("Get followers error:", err);
+    res.status(500).json({ error: "Database error" });
   }
 });
 
 // Get User Profile
-app.get('/api/users/:username', (req, res) => {
+app.get("/api/users/:username", (req, res) => {
   try {
     const user = getUserStmt.get(req.params.username);
-    if (!user) return res.status(404).json({ error: 'User not found' });
+    if (!user) return res.status(404).json({ error: "User not found" });
     res.json(user);
   } catch (err) {
-      res.status(500).json({ error: 'Database error' });
+    res.status(500).json({ error: "Database error" });
   }
 });
 
 // Follow a User
-app.post('/api/users/:username/follow', authenticateToken, (req, res) => {
+app.post("/api/users/:username/follow", authenticateToken, (req, res) => {
   const followeeUsername = req.params.username;
   const followerUsername = req.user.username;
 
   if (followeeUsername === followerUsername) {
-    return res.status(400).json({ error: 'Cannot follow yourself' });
+    return res.status(400).json({ error: "Cannot follow yourself" });
   }
 
   try {
     const follower = getUserStmt.get(followerUsername);
     const followee = getUserStmt.get(followeeUsername);
 
-    if (!followee) return res.status(404).json({ error: 'User to follow not found' });
+    if (!followee)
+      return res.status(404).json({ error: "User to follow not found" });
 
     // Check if already following
     const existingFollow = checkFollowStmt.get(follower.id, followee.id);
 
     if (existingFollow) {
-      return res.status(409).json({ error: 'Already following this user' });
+      return res.status(409).json({ error: "Already following this user" });
     }
 
     followTx(follower.id, followee.id);
 
-    res.json({ success: true, message: `Successfully followed ${followeeUsername}` });
+    res.json({
+      success: true,
+      message: `Successfully followed ${followeeUsername}`,
+    });
   } catch (err) {
-    console.error('Follow error:', err);
-    res.status(500).json({ error: 'Database error' });
+    console.error("Follow error:", err);
+    res.status(500).json({ error: "Database error" });
   }
 });
 
 // Unfollow a User
-app.delete('/api/users/:username/follow', authenticateToken, (req, res) => {
+app.delete("/api/users/:username/follow", authenticateToken, (req, res) => {
   const followeeUsername = req.params.username;
   const followerUsername = req.user.username;
 
@@ -589,53 +714,57 @@ app.delete('/api/users/:username/follow', authenticateToken, (req, res) => {
     const follower = getUserStmt.get(followerUsername);
     const followee = getUserStmt.get(followeeUsername);
 
-    if (!followee) return res.status(404).json({ error: 'User to unfollow not found' });
+    if (!followee)
+      return res.status(404).json({ error: "User to unfollow not found" });
 
     // Check if actually following
     const existingFollow = checkFollowStmt.get(follower.id, followee.id);
 
     if (!existingFollow) {
-      return res.status(400).json({ error: 'Not following this user' });
+      return res.status(400).json({ error: "Not following this user" });
     }
 
     unfollowTx(follower.id, followee.id);
 
-    res.json({ success: true, message: `Successfully unfollowed ${followeeUsername}` });
+    res.json({
+      success: true,
+      message: `Successfully unfollowed ${followeeUsername}`,
+    });
   } catch (err) {
-    console.error('Unfollow error:', err);
-    res.status(500).json({ error: 'Database error' });
+    console.error("Unfollow error:", err);
+    res.status(500).json({ error: "Database error" });
   }
 });
 
 // Get Following List
-app.get('/api/users/:username/following', (req, res) => {
+app.get("/api/users/:username/following", (req, res) => {
   try {
     const following = getFollowingStmt.all(req.params.username);
     res.json(following);
   } catch (err) {
-    console.error('Get following error:', err);
-    res.status(500).json({ error: 'Database error' });
+    console.error("Get following error:", err);
+    res.status(500).json({ error: "Database error" });
   }
 });
 
 // Get Wallet Balance
-app.get('/api/wallet', authenticateToken, (req, res) => {
+app.get("/api/wallet", authenticateToken, (req, res) => {
   try {
     const row = getCreditsStmt.get(req.user.username);
-    if (!row) return res.status(404).json({ error: 'User not found' });
+    if (!row) return res.status(404).json({ error: "User not found" });
     res.json({ balance: row.credits });
   } catch (err) {
-      res.status(500).json({ error: 'Database error' });
+    res.status(500).json({ error: "Database error" });
   }
 });
 
 // Tip Stream (Revenue Split Logic)
-app.post('/api/tip', authenticateToken, (req, res) => {
+app.post("/api/tip", authenticateToken, (req, res) => {
   const { streamId, amount } = req.body;
   const tipper = req.user.username;
 
-  if (!streamId || typeof amount !== 'number' || isNaN(amount) || amount <= 0) {
-    return res.status(400).json({ error: 'Invalid tip parameters' });
+  if (!streamId || typeof amount !== "number" || isNaN(amount) || amount <= 0) {
+    return res.status(400).json({ error: "Invalid tip parameters" });
   }
 
   try {
@@ -646,25 +775,27 @@ app.post('/api/tip', authenticateToken, (req, res) => {
     // Notify all of tipper's devices about the new balance
     const updatedTipper = getCreditsStmt.get(tipper);
     if (updatedTipper) {
-      io.to(`user:${tipper}`).emit('wallet-update', { balance: updatedTipper.credits });
+      io.to(`user:${tipper}`).emit("wallet-update", {
+        balance: updatedTipper.credits,
+      });
     }
 
     // Emit event to the room so chat can show the tip
-    io.to(streamId).emit('chat-message', {
+    io.to(streamId).emit("chat-message", {
       id: Date.now(),
-      user: 'System',
+      user: "System",
       text: `${tipper} just tipped ${amount} credits!`,
-      color: 'text-beacon-400 font-bold',
-      senderId: 'system',
+      color: "text-beacon-400 font-bold",
+      senderId: "system",
     });
 
-    res.json({ success: true, message: 'Tip distributed successfully' });
+    res.json({ success: true, message: "Tip distributed successfully" });
   } catch (err) {
-    if (err.message === 'INSUFFICIENT_FUNDS') {
-      return res.status(400).json({ error: 'Insufficient funds' });
+    if (err.message === "INSUFFICIENT_FUNDS") {
+      return res.status(400).json({ error: "Insufficient funds" });
     }
-    console.error('Tip transaction failed:', err);
-    res.status(500).json({ error: 'Database transaction failed' });
+    console.error("Tip transaction failed:", err);
+    res.status(500).json({ error: "Database transaction failed" });
   }
 });
 
@@ -673,12 +804,14 @@ app.post('/api/tip', authenticateToken, (req, res) => {
 const lastAdTrigger = new Map();
 
 // Trigger Ad Break (Distribute Ad Revenue)
-app.post('/api/ads/trigger', authenticateToken, (req, res) => {
+app.post("/api/ads/trigger", authenticateToken, (req, res) => {
   const { streamId } = req.body;
   const broadcaster = req.user.username;
 
   if (broadcaster !== streamId) {
-    return res.status(403).json({ error: 'Only the broadcaster can trigger an ad break' });
+    return res
+      .status(403)
+      .json({ error: "Only the broadcaster can trigger an ad break" });
   }
 
   // 🛡️ SECURITY: Add rate limiting to prevent infinite credit exploits
@@ -686,7 +819,12 @@ app.post('/api/ads/trigger', authenticateToken, (req, res) => {
   const lastTrigger = lastAdTrigger.get(streamId) || 0;
   // Require at least 5 minutes (300,000 ms) between ad breaks
   if (now - lastTrigger < 300000) {
-    return res.status(429).json({ error: 'Ad break rate limit exceeded. Please wait 5 minutes before triggering another ad.' });
+    return res
+      .status(429)
+      .json({
+        error:
+          "Ad break rate limit exceeded. Please wait 5 minutes before triggering another ad.",
+      });
   }
   lastAdTrigger.set(streamId, now);
 
@@ -698,19 +836,19 @@ app.post('/api/ads/trigger', authenticateToken, (req, res) => {
     if (adRevenue > 0) {
       distributeCreditsToStream(streamId, adRevenue);
 
-      io.to(streamId).emit('chat-message', {
+      io.to(streamId).emit("chat-message", {
         id: Date.now(),
-        user: 'System',
+        user: "System",
         text: `Ad break started! Broadcaster earned ${adRevenue.toFixed(2)} CR from ${viewersCount} viewers.`,
-        color: 'text-green-400 italic',
-        senderId: 'system',
+        color: "text-green-400 italic",
+        senderId: "system",
       });
     }
 
     res.json({ success: true, revenue: adRevenue });
   } catch (err) {
-    console.error('Ad revenue distribution failed:', err);
-    res.status(500).json({ error: 'Failed to distribute ad revenue' });
+    console.error("Ad revenue distribution failed:", err);
+    res.status(500).json({ error: "Failed to distribute ad revenue" });
   }
 });
 
@@ -789,7 +927,7 @@ function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
       parent: null,
       isBroadcaster,
       accountName: socket?.accountName || null,
-      metrics: { latency: 0, uploadMbps: 0 }
+      metrics: { latency: 0, uploadMbps: 0 },
     });
   }
 
@@ -810,7 +948,9 @@ function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
       // 🌉 Bridge: Ensure potential parent has a valid path to the broadcaster.
       // This prevents cycles and ensures the tree is always connected to the root.
       if (!node.isBroadcaster && !hasPathToBroadcaster(mesh, id)) {
-        console.log(`[Mesh] Skipping potential parent ${id} for ${socketId} - no path to broadcaster`);
+        console.log(
+          `[Mesh] Skipping potential parent ${id} for ${socketId} - no path to broadcaster`,
+        );
         continue;
       }
 
@@ -820,15 +960,22 @@ function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
         score = 10000; // Extremely high score to prefer direct connection
       } else {
         // Higher score is better: High upload speed and low latency
-        const uploadScore = (node.metrics && node.metrics.uploadMbps > 0) ? node.metrics.uploadMbps * 10 : 5;
-        const latencyPenalty = (node.metrics && node.metrics.latency > 0) ? node.metrics.latency : 100;
+        const uploadScore =
+          node.metrics && node.metrics.uploadMbps > 0
+            ? node.metrics.uploadMbps * 10
+            : 5;
+        const latencyPenalty =
+          node.metrics && node.metrics.latency > 0 ? node.metrics.latency : 100;
         score = (uploadScore / latencyPenalty) * 100;
       }
 
       const childrenCount = node.children.size;
 
       // Update best if this node has a higher score, or same score with fewer children
-      if (score > bestScore || (score === bestScore && childrenCount < bestChildrenCount)) {
+      if (
+        score > bestScore ||
+        (score === bestScore && childrenCount < bestChildrenCount)
+      ) {
         bestScore = score;
         bestChildrenCount = childrenCount;
         assignedParent = id;
@@ -842,10 +989,16 @@ function addNodeToMesh(streamId, socketId, isBroadcaster = false) {
     mesh.get(socketId).parent = assignedParent;
 
     // Notify the parent to initiate a connection with the new child
-    io.to(assignedParent).emit('p2p-initiate-connection', { childId: socketId });
-    console.log(`[Mesh] Assigned ${socketId} as child of ${assignedParent} in stream ${streamId}`);
+    io.to(assignedParent).emit("p2p-initiate-connection", {
+      childId: socketId,
+    });
+    console.log(
+      `[Mesh] Assigned ${socketId} as child of ${assignedParent} in stream ${streamId}`,
+    );
   } else {
-    console.log(`[Mesh] Warning: Could not find parent for ${socketId} in stream ${streamId}`);
+    console.log(
+      `[Mesh] Warning: Could not find parent for ${socketId} in stream ${streamId}`,
+    );
   }
 }
 
@@ -882,20 +1035,20 @@ function removeNodeFromMesh(streamId, socketId) {
   }
 }
 
-io.on('connection', (socket) => {
-  console.log('New client connected:', socket.id);
+io.on("connection", (socket) => {
+  console.log("New client connected:", socket.id);
 
   // 🛡️ SECURITY: Initialize socket with unauthenticated state
   socket.isAuthenticated = false;
-  socket.username = 'Guest';
+  socket.username = "Guest";
 
   // Allow a socket to authenticate after connection (e.g., after login/register)
-  socket.on('register-auth', ({ token }) => {
+  socket.on("register-auth", ({ token }) => {
     if (!token) return;
 
     jwt.verify(token, JWT_SECRET, (err, decoded) => {
       if (err) {
-        console.error('[Auth] Socket registration failed: Invalid token');
+        console.error("[Auth] Socket registration failed: Invalid token");
         return;
       }
 
@@ -924,15 +1077,43 @@ io.on('connection', (socket) => {
         const mesh = streamMeshTopology.get(streamId);
         if (mesh.has(socket.id)) {
           mesh.get(socket.id).accountName = username;
-          console.log(`[Mesh] Updated identity for ${socket.id} in stream ${streamId}`);
+          console.log(
+            `[Mesh] Updated identity for ${socket.id} in stream ${streamId}`,
+          );
         }
       }
     });
   });
 
-  socket.on('join-stream', (data) => {
-    const streamId = (typeof data === 'string' ? data : data?.streamId) || null;
-    const accountName = typeof data === 'object' ? data?.username : null;
+  socket.on("like-stream", ({ streamId, visitorId }) => {
+    if (!streamId || socket.currentRoom !== streamId) return;
+
+    const info = activeStreams.get(streamId);
+    if (!info) return;
+
+    if (!info.likedBy) {
+      info.likedBy = new Set();
+    }
+
+    const identifier = socket.isAuthenticated ? socket.username : visitorId;
+    if (!identifier) return;
+
+    if (info.likedBy.has(identifier)) {
+      info.likedBy.delete(identifier);
+    } else {
+      info.likedBy.add(identifier);
+    }
+
+    // Broadcast updated info to all viewers in the room
+    io.to(streamId).emit(
+      "stream-info-updated",
+      getSanitizedStreamInfo(streamId),
+    );
+  });
+
+  socket.on("join-stream", (data) => {
+    const streamId = (typeof data === "string" ? data : data?.streamId) || null;
+    const accountName = typeof data === "object" ? data?.username : null;
     let username = accountName;
 
     console.log(`[Join] User ${username} joining stream ${streamId}`);
@@ -942,7 +1123,11 @@ io.on('connection', (socket) => {
       // If the stream is active, we check if the joining user is the authenticated owner.
       // Anyone else claiming to be the host gets a fallback name with a '-viewer' suffix.
       // This implementation supports multiple authenticated host sessions (e.g., multi-tab).
-      if (username === streamId && activeStreams.has(streamId) && socket.accountName !== streamId) {
+      if (
+        username === streamId &&
+        activeStreams.has(streamId) &&
+        socket.accountName !== streamId
+      ) {
         username = `${username}-viewer`;
       }
 
@@ -969,115 +1154,146 @@ io.on('connection', (socket) => {
 
     // Leave previous room if any to prevent double counting or stale state
     if (socket.currentRoom && socket.currentRoom !== streamId) {
-       const prevRoom = socket.currentRoom;
+      const prevRoom = socket.currentRoom;
 
-       // ⚡ Performance Optimization: Remove from broadcaster sessions if leaving own stream
-       if (socket.isAuthenticated && socket.username === prevRoom) {
-          updateBroadcasterSession(prevRoom, socket.id, false);
-       }
+      // ⚡ Performance Optimization: Remove from broadcaster sessions if leaving own stream
+      if (socket.isAuthenticated && socket.username === prevRoom) {
+        updateBroadcasterSession(prevRoom, socket.id, false);
+      }
 
-       // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
-       // activeStreams logic: If host leaves, redirect viewers
-       if (socket.isAuthenticated && socket.username === prevRoom && activeStreams.has(prevRoom) && !isAnotherBroadcasterActive(prevRoom, socket.id)) {
-          activeStreams.delete(prevRoom);
-          streamSquads.delete(prevRoom);
-          lastAdTrigger.delete(prevRoom);
-          relayerSplitsCache.delete(prevRoom);
-          // Check for active poll and clear its timeout
-          cleanupPoll(prevRoom, true);
-          const redirect = getRandomStreamId();
-          socket.to(prevRoom).emit('stream-ended', { redirect });
-       }
+      // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
+      // activeStreams logic: If host leaves, redirect viewers
+      if (
+        socket.isAuthenticated &&
+        socket.username === prevRoom &&
+        activeStreams.has(prevRoom) &&
+        !isAnotherBroadcasterActive(prevRoom, socket.id)
+      ) {
+        activeStreams.delete(prevRoom);
+        streamSquads.delete(prevRoom);
+        lastAdTrigger.delete(prevRoom);
+        relayerSplitsCache.delete(prevRoom);
+        // Check for active poll and clear its timeout
+        cleanupPoll(prevRoom, true);
+        const redirect = getRandomStreamId();
+        socket.to(prevRoom).emit("stream-ended", { redirect });
+      }
 
-       socket.leave(prevRoom);
-       // 🌉 Bridge: Ensure node is removed from previous mesh during room switch
-       removeNodeFromMesh(prevRoom, socket.id);
-       // Notify previous room
-       const prevCount = io.sockets.adapter.rooms.get(prevRoom)?.size || 0;
-       io.to(prevRoom).emit('room-users-update', prevCount);
-       socket.to(prevRoom).emit('user-disconnected', { id: socket.id, username: socket.username });
-       socket.currentRoom = null;
+      socket.leave(prevRoom);
+      // 🌉 Bridge: Ensure node is removed from previous mesh during room switch
+      removeNodeFromMesh(prevRoom, socket.id);
+      // Notify previous room
+      const prevCount = io.sockets.adapter.rooms.get(prevRoom)?.size || 0;
+      io.to(prevRoom).emit("room-users-update", prevCount);
+      socket
+        .to(prevRoom)
+        .emit("user-disconnected", {
+          id: socket.id,
+          username: socket.username,
+        });
+      socket.currentRoom = null;
     }
 
     if (streamId) {
-        if (socket.currentRoom !== streamId) {
-            socket.join(streamId);
-            socket.currentRoom = streamId;
-            console.log(`Socket ${socket.id} (${socket.username || 'unknown'}) joined stream ${streamId}`);
+      if (socket.currentRoom !== streamId) {
+        socket.join(streamId);
+        socket.currentRoom = streamId;
+        console.log(
+          `Socket ${socket.id} (${socket.username || "unknown"}) joined stream ${streamId}`,
+        );
 
-            // Notify others for potential P2P connection
-            socket.to(streamId).emit('user-connected', { id: socket.id, username: socket.username });
+        // Notify others for potential P2P connection
+        socket
+          .to(streamId)
+          .emit("user-connected", { id: socket.id, username: socket.username });
+      }
+
+      // 🛡️ SECURITY: Only authenticated hosts can start an active stream session
+      // If the user is the host, mark stream as active
+      if (socket.isAuthenticated && socket.username === streamId) {
+        // ⚡ Performance Optimization: Track broadcaster session
+        updateBroadcasterSession(streamId, socket.id, true);
+
+        if (!activeStreams.has(streamId)) {
+          const user = getUserStmt.get(socket.username);
+          activeStreams.set(streamId, {
+            title: "Welcome to my stream!",
+            tags: "Beacon, P2P, Streaming",
+            streamer: socket.username,
+            avatar: user ? user.avatar_url : null,
+            likedBy: new Set(),
+          });
         }
+      }
 
-        // 🛡️ SECURITY: Only authenticated hosts can start an active stream session
-        // If the user is the host, mark stream as active
-        if (socket.isAuthenticated && socket.username === streamId) {
-          // ⚡ Performance Optimization: Track broadcaster session
-          updateBroadcasterSession(streamId, socket.id, true);
+      // Add to Mesh Tracker
+      addNodeToMesh(streamId, socket.id, socket.username === streamId);
 
-          if (!activeStreams.has(streamId)) {
-            const user = getUserStmt.get(socket.username);
-            activeStreams.set(streamId, {
-              title: 'Welcome to my stream!',
-              tags: 'Beacon, P2P, Streaming',
-              streamer: socket.username,
-              avatar: user ? user.avatar_url : null
-            });
-          }
-        }
+      // Broadcast updated participant count to the room (and acknowledged requester)
+      const count = io.sockets.adapter.rooms.get(streamId)?.size || 0;
+      io.to(streamId).emit("room-users-update", count);
 
-        // Add to Mesh Tracker
-        addNodeToMesh(streamId, socket.id, socket.username === streamId);
+      // 🌊 Bridge: Notify the joining user of current stream info (including like count)
+      const sanitizedInfo = getSanitizedStreamInfo(streamId);
+      if (sanitizedInfo) {
+        socket.emit("stream-info-updated", sanitizedInfo);
+      }
 
-        // Broadcast updated participant count to the room (and acknowledged requester)
-        const count = io.sockets.adapter.rooms.get(streamId)?.size || 0;
-        io.to(streamId).emit('room-users-update', count);
-
-        // Send current active poll to the joining user (sanitized)
-        if (activePolls.has(streamId)) {
-          const poll = activePolls.get(streamId);
-          const { voters: _v, timeoutId: _t, ...pollData } = poll;
-          socket.emit('poll-update', pollData);
-        }
+      // Send current active poll to the joining user (sanitized)
+      if (activePolls.has(streamId)) {
+        const poll = activePolls.get(streamId);
+        const { voters: _v, timeoutId: _t, ...pollData } = poll;
+        socket.emit("poll-update", pollData);
+      }
     }
   });
 
-  socket.on('leave-stream', () => {
+  socket.on("leave-stream", () => {
     if (socket.currentRoom) {
-       const room = socket.currentRoom;
+      const room = socket.currentRoom;
 
-       // ⚡ Performance Optimization: Remove from broadcaster sessions if leaving own stream
-       if (socket.isAuthenticated && socket.username === room) {
-          updateBroadcasterSession(room, socket.id, false);
-       }
+      // ⚡ Performance Optimization: Remove from broadcaster sessions if leaving own stream
+      if (socket.isAuthenticated && socket.username === room) {
+        updateBroadcasterSession(room, socket.id, false);
+      }
 
-       // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
-       // activeStreams logic: If host leaves, redirect viewers
-       if (socket.isAuthenticated && socket.username === room && activeStreams.has(room) && !isAnotherBroadcasterActive(room, socket.id)) {
-          activeStreams.delete(room);
-          streamSquads.delete(room);
-          lastAdTrigger.delete(room);
-          relayerSplitsCache.delete(room);
-          // Check for active poll and clear its timeout
-          cleanupPoll(room, true);
-          const redirect = getRandomStreamId();
-          socket.to(room).emit('stream-ended', { redirect });
-       }
+      // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
+      // activeStreams logic: If host leaves, redirect viewers
+      if (
+        socket.isAuthenticated &&
+        socket.username === room &&
+        activeStreams.has(room) &&
+        !isAnotherBroadcasterActive(room, socket.id)
+      ) {
+        activeStreams.delete(room);
+        streamSquads.delete(room);
+        lastAdTrigger.delete(room);
+        relayerSplitsCache.delete(room);
+        // Check for active poll and clear its timeout
+        cleanupPoll(room, true);
+        const redirect = getRandomStreamId();
+        socket.to(room).emit("stream-ended", { redirect });
+      }
 
-       socket.leave(room);
+      socket.leave(room);
 
-       // Remove from Mesh Tracker
-       removeNodeFromMesh(room, socket.id);
+      // Remove from Mesh Tracker
+      removeNodeFromMesh(room, socket.id);
 
-       const count = io.sockets.adapter.rooms.get(room)?.size || 0;
-       io.to(room).emit('room-users-update', count);
-       socket.to(room).emit('user-disconnected', { id: socket.id, username: socket.username });
-       socket.currentRoom = null;
-       console.log(`Socket ${socket.id} left stream ${room}`);
+      const count = io.sockets.adapter.rooms.get(room)?.size || 0;
+      io.to(room).emit("room-users-update", count);
+      socket
+        .to(room)
+        .emit("user-disconnected", {
+          id: socket.id,
+          username: socket.username,
+        });
+      socket.currentRoom = null;
+      console.log(`Socket ${socket.id} left stream ${room}`);
     }
   });
 
-  socket.on('chat-message', ({ streamId, user, text, color }) => {
+  socket.on("chat-message", ({ streamId, user, text, color }) => {
     // Validate streamId and ensure user is in the room
     if (!streamId || socket.currentRoom !== streamId) {
       return;
@@ -1091,28 +1307,33 @@ io.on('connection', (socket) => {
     socket.lastMessageTime = now;
 
     // Input validation
-    if (typeof text !== 'string' || text.trim().length === 0 || text.length > 500) {
+    if (
+      typeof text !== "string" ||
+      text.trim().length === 0 ||
+      text.length > 500
+    ) {
       return;
     }
 
     // Sanitize color (basic check to allow only alphanumeric and dashes for tailwind classes)
     // If invalid or missing, let the frontend handle default or use a safe fallback here
-    const safeColor = (typeof color === 'string' && /^[a-zA-Z0-9-]+$/.test(color)) ? color : null;
+    const safeColor =
+      typeof color === "string" && /^[a-zA-Z0-9-]+$/.test(color) ? color : null;
 
     // Use server-side username to prevent spoofing
-    const safeUser = socket.username || 'Anonymous';
+    const safeUser = socket.username || "Anonymous";
 
-    io.to(streamId).emit('chat-message', {
+    io.to(streamId).emit("chat-message", {
       id: Date.now(),
       user: safeUser,
       text,
       color: safeColor,
-      senderId: socket.id
+      senderId: socket.id,
     });
   });
 
   // --- Metrics Reporting ---
-  socket.on('metrics-report', ({ streamId, latency, uploadMbps }) => {
+  socket.on("metrics-report", ({ streamId, latency, uploadMbps }) => {
     if (!streamId || socket.currentRoom !== streamId) return;
 
     // Rate limiting: 1 report per 1000ms to prevent infinite credit exploits
@@ -1133,12 +1354,17 @@ io.on('connection', (socket) => {
       // Use specialized single-user transaction to avoid 'squad' and 'updates' array allocations.
       // This significantly reduces GC pressure for this high-frequency (2s) event.
       try {
-        const row = updateSingleUserCreditsTx(socket.accountName, earnedCredits);
+        const row = updateSingleUserCreditsTx(
+          socket.accountName,
+          earnedCredits,
+        );
         if (row) {
-          io.to(`user:${socket.accountName}`).emit('wallet-update', { balance: row.credits });
+          io.to(`user:${socket.accountName}`).emit("wallet-update", {
+            balance: row.credits,
+          });
         }
       } catch (err) {
-        console.error('[Metrics] Failed to update credits:', err);
+        console.error("[Metrics] Failed to update credits:", err);
       }
     }
 
@@ -1154,30 +1380,32 @@ io.on('connection', (socket) => {
         // Advanced Mesh Routing: Handling "Bad" Nodes
         // If upload is terribly slow or latency is very high, forcefully evict children to keep the tree healthy
         if ((uploadMbps > 0 && uploadMbps < 0.5) || latency > 1000) {
-           if (node.children.size > 0) {
-             console.log(`[Mesh] Node ${socket.id} in stream ${streamId} identified as poor performing (upload: ${uploadMbps}Mbps, lat: ${latency}ms). Re-parenting children...`);
-             const orphans = Array.from(node.children);
-             for (const orphanId of orphans) {
-                // Remove from parent
-                node.children.delete(orphanId);
-                const orphanNode = mesh.get(orphanId);
-                if (orphanNode) orphanNode.parent = null;
+          if (node.children.size > 0) {
+            console.log(
+              `[Mesh] Node ${socket.id} in stream ${streamId} identified as poor performing (upload: ${uploadMbps}Mbps, lat: ${latency}ms). Re-parenting children...`,
+            );
+            const orphans = Array.from(node.children);
+            for (const orphanId of orphans) {
+              // Remove from parent
+              node.children.delete(orphanId);
+              const orphanNode = mesh.get(orphanId);
+              if (orphanNode) orphanNode.parent = null;
 
-                // Disconnect their P2P connection
-                io.to(orphanId).emit('user-disconnected', { id: socket.id });
-                io.to(socket.id).emit('user-disconnected', { id: orphanId });
+              // Disconnect their P2P connection
+              io.to(orphanId).emit("user-disconnected", { id: socket.id });
+              io.to(socket.id).emit("user-disconnected", { id: orphanId });
 
-                // Find a new parent
-                addNodeToMesh(streamId, orphanId, false);
-             }
-           }
+              // Find a new parent
+              addNodeToMesh(streamId, orphanId, false);
+            }
+          }
         }
       }
     }
   });
 
   // --- Co-Streaming Squad Logic ---
-  socket.on('update-squad', ({ streamId, squad }) => {
+  socket.on("update-squad", ({ streamId, squad }) => {
     if (!streamId || socket.currentRoom !== streamId) return;
 
     // 🛡️ SECURITY: Only authenticated hosts can update squad
@@ -1187,27 +1415,35 @@ io.on('connection', (socket) => {
     if (!Array.isArray(squad)) return;
 
     // Validate split percentages equal 100
-    const totalSplit = squad.reduce((sum, member) => sum + (Number(member.split) || 0), 0);
+    const totalSplit = squad.reduce(
+      (sum, member) => sum + (Number(member.split) || 0),
+      0,
+    );
     if (Math.abs(totalSplit - 100) > 0.01) {
-       console.log(`[Squad] Invalid split percentage total: ${totalSplit} for stream ${streamId}`);
-       return;
+      console.log(
+        `[Squad] Invalid split percentage total: ${totalSplit} for stream ${streamId}`,
+      );
+      return;
     }
 
     // Security: Prevent negative splits which could generate infinite money or drain tipper
-    if (squad.some(m => Number(m.split) < 0 || Number(m.split) > 100)) {
-       console.log(`[Squad] Invalid split bounds for stream ${streamId}`);
-       return;
+    if (squad.some((m) => Number(m.split) < 0 || Number(m.split) > 100)) {
+      console.log(`[Squad] Invalid split bounds for stream ${streamId}`);
+      return;
     }
 
     // Map frontend 'name' to 'username' for backend tracking
-    const backendSquad = squad.map(m => ({ username: m.name, split: Number(m.split) }));
+    const backendSquad = squad.map((m) => ({
+      username: m.name,
+      split: Number(m.split),
+    }));
     streamSquads.set(streamId, backendSquad);
     console.log(`[Squad] Updated for stream ${streamId}`, backendSquad);
   });
 
   // --- Poll Logic ---
 
-  socket.on('create-poll', ({ streamId, question, options, duration }) => {
+  socket.on("create-poll", ({ streamId, question, options, duration }) => {
     if (!streamId || socket.currentRoom !== streamId) return;
 
     // 🛡️ SECURITY: Only authenticated hosts can create polls
@@ -1215,12 +1451,24 @@ io.on('connection', (socket) => {
     if (!socket.isAuthenticated || socket.username !== streamId) return;
 
     // Validation
-    if (!question || typeof question !== 'string' || question.trim().length === 0 || question.length > 200) return;
-    if (!options || !Array.isArray(options) || options.length < 2 || options.length > 5) return;
+    if (
+      !question ||
+      typeof question !== "string" ||
+      question.trim().length === 0 ||
+      question.length > 200
+    )
+      return;
+    if (
+      !options ||
+      !Array.isArray(options) ||
+      options.length < 2 ||
+      options.length > 5
+    )
+      return;
 
     const sanitizedOptions = options
-      .map(opt => typeof opt === 'string' ? opt.trim() : '')
-      .filter(opt => opt.length > 0 && opt.length <= 100);
+      .map((opt) => (typeof opt === "string" ? opt.trim() : ""))
+      .filter((opt) => opt.length > 0 && opt.length <= 100);
 
     if (sanitizedOptions.length < 2) return;
 
@@ -1228,36 +1476,42 @@ io.on('connection', (socket) => {
     cleanupPoll(streamId);
 
     // Max duration: 1 hour (3600 seconds)
-    const validDuration = (typeof duration === 'number' && duration > 0) ? Math.min(duration, 3600) : null;
+    const validDuration =
+      typeof duration === "number" && duration > 0
+        ? Math.min(duration, 3600)
+        : null;
 
     const poll = {
       id: Date.now(),
       question: question.trim(),
-      options: sanitizedOptions.map(opt => ({ text: opt, votes: 0 })),
+      options: sanitizedOptions.map((opt) => ({ text: opt, votes: 0 })),
       totalVotes: 0,
       isActive: true,
       voters: new Set(), // Track who voted
-      duration: validDuration
+      duration: validDuration,
     };
 
     if (poll.duration) {
-        poll.timeoutId = setTimeout(() => {
-            if (activePolls.has(streamId) && activePolls.get(streamId).id === poll.id) {
-                const currentPoll = activePolls.get(streamId);
-                currentPoll.isActive = false;
-                const { voters: _v, timeoutId: _t, ...pollData } = currentPoll;
-                io.to(streamId).emit('poll-ended', pollData);
-                activePolls.delete(streamId);
-            }
-        }, poll.duration * 1000).unref();
+      poll.timeoutId = setTimeout(() => {
+        if (
+          activePolls.has(streamId) &&
+          activePolls.get(streamId).id === poll.id
+        ) {
+          const currentPoll = activePolls.get(streamId);
+          currentPoll.isActive = false;
+          const { voters: _v, timeoutId: _t, ...pollData } = currentPoll;
+          io.to(streamId).emit("poll-ended", pollData);
+          activePolls.delete(streamId);
+        }
+      }, poll.duration * 1000).unref();
     }
 
     activePolls.set(streamId, poll);
     const { voters: _v, timeoutId: _t, ...pollData } = poll;
-    io.to(streamId).emit('poll-started', pollData);
+    io.to(streamId).emit("poll-started", pollData);
   });
 
-  socket.on('vote-poll', ({ streamId, pollId, optionIndex }) => {
+  socket.on("vote-poll", ({ streamId, pollId, optionIndex }) => {
     if (!streamId || socket.currentRoom !== streamId) return;
 
     const poll = activePolls.get(streamId);
@@ -1267,21 +1521,25 @@ io.on('connection', (socket) => {
     const voterId = socket.username || socket.id;
 
     if (poll.voters.has(voterId)) {
-        return; // Already voted
+      return; // Already voted
     }
 
-    if (Number.isInteger(optionIndex) && optionIndex >= 0 && optionIndex < poll.options.length) {
+    if (
+      Number.isInteger(optionIndex) &&
+      optionIndex >= 0 &&
+      optionIndex < poll.options.length
+    ) {
       poll.options[optionIndex].votes++;
       poll.totalVotes++;
       poll.voters.add(voterId);
 
       // Broadcast update (exclude voters set and timeoutId)
       const { voters: _v, timeoutId: _t, ...pollData } = poll;
-      io.to(streamId).emit('poll-update', pollData);
+      io.to(streamId).emit("poll-update", pollData);
     }
   });
 
-  socket.on('end-poll', ({ streamId }) => {
+  socket.on("end-poll", ({ streamId }) => {
     if (!streamId || socket.currentRoom !== streamId) return;
     // 🛡️ SECURITY: Only authenticated hosts can end polls
     if (!socket.isAuthenticated || socket.username !== streamId) return;
@@ -1289,7 +1547,7 @@ io.on('connection', (socket) => {
     cleanupPoll(streamId, true);
   });
 
-  socket.on('raid-stream', ({ streamId, targetId }) => {
+  socket.on("raid-stream", ({ streamId, targetId }) => {
     if (!streamId || socket.currentRoom !== streamId) return;
     // 🛡️ SECURITY: Only authenticated hosts can initiate raids
     if (!socket.isAuthenticated || socket.username !== streamId) return; // Only host can raid
@@ -1297,7 +1555,9 @@ io.on('connection', (socket) => {
 
     // 🌉 Bridge: Validate that the target stream is actually online
     if (!activeStreams.has(targetId)) {
-      console.log(`[Raid] ${streamId} attempted to raid offline target ${targetId}`);
+      console.log(
+        `[Raid] ${streamId} attempted to raid offline target ${targetId}`,
+      );
       return;
     }
 
@@ -1315,21 +1575,21 @@ io.on('connection', (socket) => {
       cleanupPoll(streamId, true);
 
       // 🌉 Bridge: Notify the target stream's chat about the incoming raid
-      io.to(targetId).emit('chat-message', {
+      io.to(targetId).emit("chat-message", {
         id: Date.now(),
-        user: 'System',
+        user: "System",
         text: `${socket.username} is raiding with ${viewersCount} viewers! Welcome!`,
-        color: 'text-beacon-400 font-bold',
-        senderId: 'system'
+        color: "text-beacon-400 font-bold",
+        senderId: "system",
       });
 
       // Notify viewers to redirect to the target stream
-      socket.to(streamId).emit('stream-ended', { redirect: targetId });
+      socket.to(streamId).emit("stream-ended", { redirect: targetId });
     }
   });
 
   // --- Stream Metadata ---
-  socket.on('update-stream-info', ({ streamId, title, tags }) => {
+  socket.on("update-stream-info", ({ streamId, title, tags }) => {
     if (!streamId || socket.currentRoom !== streamId) return;
 
     // 🛡️ SECURITY: Only authenticated hosts can update stream info
@@ -1337,88 +1597,108 @@ io.on('connection', (socket) => {
     if (!socket.isAuthenticated || socket.username !== streamId) return;
 
     // Basic Validation
-    const safeTitle = (typeof title === 'string') ? title.trim().substring(0, 100) : 'Beacon Stream';
-    const safeTags = (typeof tags === 'string') ? tags.trim().substring(0, 100) : '';
+    const safeTitle =
+      typeof title === "string"
+        ? title.trim().substring(0, 100)
+        : "Beacon Stream";
+    const safeTags =
+      typeof tags === "string" ? tags.trim().substring(0, 100) : "";
 
     const existing = activeStreams.get(streamId) || {};
+    // Ensure likedBy Set exists
+    if (!existing.likedBy) {
+      existing.likedBy = new Set();
+    }
+
     const streamInfo = {
       ...existing,
       title: safeTitle,
       tags: safeTags,
-      streamer: socket.username
+      streamer: socket.username,
     };
 
     activeStreams.set(streamId, streamInfo);
 
     // Broadcast update to all viewers in the room
-    io.to(streamId).emit('stream-info-updated', streamInfo);
+    io.to(streamId).emit(
+      "stream-info-updated",
+      getSanitizedStreamInfo(streamId),
+    );
     console.log(`[StreamInfo] Updated for ${streamId}:`, streamInfo);
   });
 
   // ------------------
 
   // WebRTC Signaling
-  socket.on('signal', ({ to, signal }) => {
+  socket.on("signal", ({ to, signal }) => {
     if (to) {
       const targetSocket = io.sockets.sockets.get(to);
       if (targetSocket && targetSocket.currentRoom === socket.currentRoom) {
-        io.to(to).emit('signal', {
+        io.to(to).emit("signal", {
           from: socket.id,
-          signal
+          signal,
         });
       }
     }
   });
 
-  socket.on('offer', (payload) => {
+  socket.on("offer", (payload) => {
     if (payload && payload.target) {
       const targetSocket = io.sockets.sockets.get(payload.target);
       if (targetSocket && targetSocket.currentRoom === socket.currentRoom) {
-        io.to(payload.target).emit('offer', { ...payload, sender: socket.id });
+        io.to(payload.target).emit("offer", { ...payload, sender: socket.id });
       }
     }
   });
 
-  socket.on('answer', (payload) => {
+  socket.on("answer", (payload) => {
     if (payload && payload.target) {
       const targetSocket = io.sockets.sockets.get(payload.target);
       if (targetSocket && targetSocket.currentRoom === socket.currentRoom) {
-        io.to(payload.target).emit('answer', { ...payload, sender: socket.id });
+        io.to(payload.target).emit("answer", { ...payload, sender: socket.id });
       }
     }
   });
 
-  socket.on('ice-candidate', (payload) => {
+  socket.on("ice-candidate", (payload) => {
     if (payload && payload.target) {
       const targetSocket = io.sockets.sockets.get(payload.target);
       if (targetSocket && targetSocket.currentRoom === socket.currentRoom) {
-        io.to(payload.target).emit('ice-candidate', { ...payload, sender: socket.id });
+        io.to(payload.target).emit("ice-candidate", {
+          ...payload,
+          sender: socket.id,
+        });
       }
     }
   });
 
-  socket.on('disconnect', () => {
-    console.log('Client disconnected:', socket.id);
+  socket.on("disconnect", () => {
+    console.log("Client disconnected:", socket.id);
     const streamId = socket.currentRoom;
 
     if (streamId) {
       // ⚡ Performance Optimization: Remove from broadcaster sessions if disconnecting from own stream
       if (socket.isAuthenticated && socket.username === streamId) {
-          updateBroadcasterSession(streamId, socket.id, false);
+        updateBroadcasterSession(streamId, socket.id, false);
       }
 
       // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
       // activeStreams logic: If host leaves, redirect viewers
-      if (socket.isAuthenticated && socket.username === streamId && activeStreams.has(streamId) && !isAnotherBroadcasterActive(streamId, socket.id)) {
-          activeStreams.delete(streamId);
-          streamSquads.delete(streamId);
-          lastAdTrigger.delete(streamId);
-          relayerSplitsCache.delete(streamId);
+      if (
+        socket.isAuthenticated &&
+        socket.username === streamId &&
+        activeStreams.has(streamId) &&
+        !isAnotherBroadcasterActive(streamId, socket.id)
+      ) {
+        activeStreams.delete(streamId);
+        streamSquads.delete(streamId);
+        lastAdTrigger.delete(streamId);
+        relayerSplitsCache.delete(streamId);
 
-          cleanupPoll(streamId, true);
+        cleanupPoll(streamId, true);
 
-          const redirect = getRandomStreamId();
-          socket.to(streamId).emit('stream-ended', { redirect });
+        const redirect = getRandomStreamId();
+        socket.to(streamId).emit("stream-ended", { redirect });
       }
 
       // Remove from Mesh Tracker
@@ -1426,41 +1706,46 @@ io.on('connection', (socket) => {
 
       // Socket is automatically removed from rooms on disconnect
       const count = io.sockets.adapter.rooms.get(streamId)?.size || 0;
-      io.to(streamId).emit('room-users-update', count);
-      socket.to(streamId).emit('user-disconnected', { id: socket.id, username: socket.username });
+      io.to(streamId).emit("room-users-update", count);
+      socket
+        .to(streamId)
+        .emit("user-disconnected", {
+          id: socket.id,
+          username: socket.username,
+        });
     }
   });
 });
 
 if (process.env.SERVE_STATIC) {
-  const buildPath = path.join(__dirname, 'client_build');
+  const buildPath = path.join(__dirname, "client_build");
   app.use(express.static(buildPath));
 
   // The wildcard route for SPA should only catch non-API routes
   app.get(/^(?!\/api).*$/, (req, res) => {
-    res.sendFile(path.join(buildPath, 'index.html'));
+    res.sendFile(path.join(buildPath, "index.html"));
   });
 } else {
-  app.get('/', (req, res) => {
-    res.send('Backend is running with Socket.IO');
+  app.get("/", (req, res) => {
+    res.send("Backend is running with Socket.IO");
   });
 }
 
 // Endpoint for Launcher to fetch network stats
-app.get('/api/node-stats', (req, res) => {
-    // Total connected sockets across all namespaces
-    const meshNodes = io.engine.clientsCount;
-    res.json({
-        status: 'Online',
-        meshNodes: meshNodes
-    });
+app.get("/api/node-stats", (req, res) => {
+  // Total connected sockets across all namespaces
+  const meshNodes = io.engine.clientsCount;
+  res.json({
+    status: "Online",
+    meshNodes: meshNodes,
+  });
 });
 
 const PORT = process.env.PORT || 3000;
 
 if (require.main === module) {
   server.listen(PORT, () => {
-    console.log('Server running on port ' + PORT);
+    console.log("Server running on port " + PORT);
   });
 }
 
@@ -1472,5 +1757,5 @@ module.exports = {
   broadcasterSessions,
   updateBroadcasterSession,
   JWT_SECRET,
-  isAnotherBroadcasterActive
+  isAnotherBroadcasterActive,
 };
