@@ -68,6 +68,25 @@ const updateBroadcasterSession = (streamId, socketId, add) => {
   }
 };
 
+/**
+ * Sanitizes stream information for client-side consumption.
+ * Converts internal Set objects (like 'likedBy') into numeric counts.
+ * @param {string} streamId - The ID of the stream.
+ * @param {Object} info - The internal stream information object.
+ * @returns {Object} The sanitized stream information.
+ */
+const getSanitizedStreamInfo = (streamId, info) => {
+  if (!info) return null;
+  const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
+  return {
+    ...info,
+    id: streamId,
+    viewers: viewersCount,
+    likeCount: info.likedBy ? info.likedBy.size : 0,
+    likedBy: undefined // Ensure the Set is not serialized
+  };
+};
+
 // Prepared SQL Statements for Performance
 const updateCreditsStmt = db.prepare('UPDATE Users SET credits = credits + ? WHERE username = ?');
 const deductCreditsStmt = db.prepare('UPDATE Users SET credits = credits - ? WHERE username = ?');
@@ -312,12 +331,7 @@ app.get('/api/streams', (req, res) => {
     }
     if (streams.length >= limit) break;
 
-    const viewersCount = io.sockets.adapter.rooms.get(id)?.size || 0;
-    streams.push({
-      id,
-      ...info,
-      viewers: viewersCount
-    });
+    streams.push(getSanitizedStreamInfo(id, info));
   }
 
   res.json(streams);
@@ -332,12 +346,7 @@ app.get('/api/streams/:streamId', (req, res) => {
     return res.status(404).json({ error: 'Stream not found or offline' });
   }
 
-  const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
-  res.json({
-    id: streamId,
-    ...info,
-    viewers: viewersCount
-  });
+  res.json(getSanitizedStreamInfo(streamId, info));
 });
 
 // Register
@@ -1021,7 +1030,8 @@ io.on('connection', (socket) => {
               title: 'Welcome to my stream!',
               tags: 'Beacon, P2P, Streaming',
               streamer: socket.username,
-              avatar: user ? user.avatar_url : null
+              avatar: user ? user.avatar_url : null,
+              likedBy: new Set()
             });
           }
         }
@@ -1032,6 +1042,12 @@ io.on('connection', (socket) => {
         // Broadcast updated participant count to the room (and acknowledged requester)
         const count = io.sockets.adapter.rooms.get(streamId)?.size || 0;
         io.to(streamId).emit('room-users-update', count);
+
+        // ⚡ Performance Optimization: Send initial metrics (likeCount, viewers) to the joining socket.
+        // This ensures the UI is immediately synchronized without waiting for the next broadcast.
+        if (activeStreams.has(streamId)) {
+          socket.emit('stream-info-updated', getSanitizedStreamInfo(streamId, activeStreams.get(streamId)));
+        }
 
         // Send current active poll to the joining user (sanitized)
         if (activePolls.has(streamId)) {
@@ -1351,8 +1367,34 @@ io.on('connection', (socket) => {
     activeStreams.set(streamId, streamInfo);
 
     // Broadcast update to all viewers in the room
-    io.to(streamId).emit('stream-info-updated', streamInfo);
+    io.to(streamId).emit('stream-info-updated', getSanitizedStreamInfo(streamId, streamInfo));
     console.log(`[StreamInfo] Updated for ${streamId}:`, streamInfo);
+  });
+
+  socket.on('like-stream', ({ streamId, visitorId }) => {
+    if (!streamId || socket.currentRoom !== streamId) return;
+
+    const stream = activeStreams.get(streamId);
+    if (!stream) return;
+
+    if (!stream.likedBy) {
+      stream.likedBy = new Set();
+    }
+
+    // 🛡️ SECURITY: Differentiate between authenticated and unauthenticated users.
+    // Use socket.username (if authenticated) or the visitorId (for guests).
+    const identifier = socket.isAuthenticated ? socket.username : visitorId;
+
+    if (!identifier) return;
+
+    if (stream.likedBy.has(identifier)) {
+      stream.likedBy.delete(identifier);
+    } else {
+      stream.likedBy.add(identifier);
+    }
+
+    // Broadcast updated metrics to all viewers in the room
+    io.to(streamId).emit('stream-info-updated', getSanitizedStreamInfo(streamId, stream));
   });
 
   // ------------------
