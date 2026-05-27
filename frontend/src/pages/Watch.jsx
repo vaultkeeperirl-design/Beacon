@@ -12,17 +12,34 @@ import StreamHealthIndicator from '../components/StreamHealthIndicator';
 import TipButton from '../components/TipButton';
 import { API_URL } from '../config/api';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 
 export default function Watch() {
   const { id } = useParams();
   const { username } = useP2PSettings();
   const [hasStarted, setHasStarted] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
+
+  // Initialize visitorId for guest likes
+  const visitorId = useMemo(() => {
+    let vid = localStorage.getItem('beacon_visitor_id');
+    if (!vid) {
+      vid = crypto.randomUUID();
+      localStorage.setItem('beacon_visitor_id', vid);
+    }
+    return vid;
+  }, []);
+
+  const [isLiked, setIsLiked] = useState(() => {
+    const likedStreams = JSON.parse(localStorage.getItem('beacon_liked_streams') || '{}');
+    return !!likedStreams[id];
+  });
+
   const [streamInfo, setStreamInfo] = useState({
     title: 'Building a P2P streaming app from scratch',
     tags: 'P2P, Decentralized, WebRTC, React, Coding, Open Source',
-    streamer: id
+    streamer: id,
+    likeCount: 0
   });
   const navigate = useNavigate();
   // Using useP2PSettings to avoid re-rendering the whole page every second when stats update
@@ -78,7 +95,7 @@ export default function Watch() {
   }, [remoteStream]);
 
   useEffect(() => {
-    if (socket && id && username) {
+    if (socket && id) {
       socket.emit('join-stream', { streamId: id, username: username });
 
       // Fetch current stream info from API
@@ -96,6 +113,13 @@ export default function Watch() {
       }
     };
   }, [id, username, socket]);
+
+  // Reset isLiked when id changes
+  useEffect(() => {
+    const likedStreams = JSON.parse(localStorage.getItem('beacon_liked_streams') || '{}');
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setIsLiked(!!likedStreams[id]);
+  }, [id]);
 
   useEffect(() => {
     let timeout;
@@ -125,6 +149,25 @@ export default function Watch() {
         category: 'Software Development'
       });
     }
+  };
+
+  const handleLike = () => {
+    if (!socket) return;
+
+    const newLikedState = !isLiked;
+    setIsLiked(newLikedState);
+
+    // Persist liked state locally
+    const likedStreams = JSON.parse(localStorage.getItem('beacon_liked_streams') || '{}');
+    if (newLikedState) {
+      likedStreams[id] = true;
+    } else {
+      delete likedStreams[id];
+    }
+    localStorage.setItem('beacon_liked_streams', JSON.stringify(likedStreams));
+
+    // Emit to backend
+    socket.emit('like-stream', { streamId: id, visitorId });
   };
 
   return (
@@ -183,11 +226,19 @@ export default function Watch() {
                   <span>{isFollowed ? 'Following' : 'Follow'}</span>
                 </button>
                 <button
-                  className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700"
-                  aria-label="Like stream"
-                  title="Like stream"
+                  onClick={handleLike}
+                  className={`p-2.5 rounded-lg transition-all border flex items-center gap-2 group ${
+                    isLiked
+                      ? 'bg-beacon-600/10 border-beacon-500 text-beacon-400'
+                      : 'bg-neutral-800 border-neutral-700 text-neutral-400 hover:text-white hover:border-neutral-600'
+                  }`}
+                  aria-label={isLiked ? "Unlike stream" : "Like stream"}
+                  title={isLiked ? "Unlike stream" : "Like stream"}
                 >
-                  <ThumbsUp className="w-5 h-5" />
+                  <ThumbsUp className={`w-5 h-5 transition-transform group-active:scale-90 ${isLiked ? 'fill-current' : ''}`} />
+                  {streamInfo.likeCount > 0 && (
+                    <span className="text-xs font-bold font-mono">{streamInfo.likeCount}</span>
+                  )}
                 </button>
                 <button
                   onClick={handleShare}
