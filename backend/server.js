@@ -995,6 +995,9 @@ io.on('connection', (socket) => {
        // Notify previous room
        const prevCount = io.sockets.adapter.rooms.get(prevRoom)?.size || 0;
        io.to(prevRoom).emit('room-users-update', prevCount);
+       if (activeStreams.has(prevRoom)) {
+         io.to(prevRoom).emit('stream-info-updated', getSanitizedStreamInfo(prevRoom, activeStreams.get(prevRoom)));
+       }
        socket.to(prevRoom).emit('user-disconnected', { id: socket.id, username: socket.username });
        socket.currentRoom = null;
     }
@@ -1032,6 +1035,9 @@ io.on('connection', (socket) => {
         // Broadcast updated participant count to the room (and acknowledged requester)
         const count = io.sockets.adapter.rooms.get(streamId)?.size || 0;
         io.to(streamId).emit('room-users-update', count);
+        if (activeStreams.has(streamId)) {
+          io.to(streamId).emit('stream-info-updated', getSanitizedStreamInfo(streamId, activeStreams.get(streamId)));
+        }
 
         // Send current active poll to the joining user (sanitized)
         if (activePolls.has(streamId)) {
@@ -1071,6 +1077,9 @@ io.on('connection', (socket) => {
 
        const count = io.sockets.adapter.rooms.get(room)?.size || 0;
        io.to(room).emit('room-users-update', count);
+       if (activeStreams.has(room)) {
+         io.to(room).emit('stream-info-updated', getSanitizedStreamInfo(room, activeStreams.get(room)));
+       }
        socket.to(room).emit('user-disconnected', { id: socket.id, username: socket.username });
        socket.currentRoom = null;
        console.log(`Socket ${socket.id} left stream ${room}`);
@@ -1427,6 +1436,9 @@ io.on('connection', (socket) => {
       // Socket is automatically removed from rooms on disconnect
       const count = io.sockets.adapter.rooms.get(streamId)?.size || 0;
       io.to(streamId).emit('room-users-update', count);
+      if (activeStreams.has(streamId)) {
+        io.to(streamId).emit('stream-info-updated', getSanitizedStreamInfo(streamId, activeStreams.get(streamId)));
+      }
       socket.to(streamId).emit('user-disconnected', { id: socket.id, username: socket.username });
     }
   });
