@@ -68,6 +68,25 @@ const updateBroadcasterSession = (streamId, socketId, add) => {
   }
 };
 
+/**
+ * Sanitizes stream information for public broadcast.
+ * Converts internal Sets (like likedBy) to counts and adds viewer metrics.
+ * @param {string} streamId - The ID of the stream.
+ * @param {Object} info - The internal stream info object.
+ * @returns {Object} The sanitized stream info.
+ */
+const getSanitizedStreamInfo = (streamId, info) => {
+  if (!info) return null;
+  const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
+  const { likedBy, ...rest } = info;
+  return {
+    ...rest,
+    id: streamId,
+    viewers: viewersCount,
+    likeCount: likedBy ? likedBy.size : 0
+  };
+};
+
 // Prepared SQL Statements for Performance
 const updateCreditsStmt = db.prepare('UPDATE Users SET credits = credits + ? WHERE username = ?');
 const deductCreditsStmt = db.prepare('UPDATE Users SET credits = credits - ? WHERE username = ?');
@@ -312,12 +331,7 @@ app.get('/api/streams', (req, res) => {
     }
     if (streams.length >= limit) break;
 
-    const viewersCount = io.sockets.adapter.rooms.get(id)?.size || 0;
-    streams.push({
-      id,
-      ...info,
-      viewers: viewersCount
-    });
+    streams.push(getSanitizedStreamInfo(id, info));
   }
 
   res.json(streams);
@@ -332,12 +346,7 @@ app.get('/api/streams/:streamId', (req, res) => {
     return res.status(404).json({ error: 'Stream not found or offline' });
   }
 
-  const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
-  res.json({
-    id: streamId,
-    ...info,
-    viewers: viewersCount
-  });
+  res.json(getSanitizedStreamInfo(streamId, info));
 });
 
 // Register
@@ -480,7 +489,7 @@ app.patch('/api/users/profile', authenticateToken, (req, res) => {
     if (activeStreams.has(username)) {
       const info = activeStreams.get(username);
       info.avatar = updatedUser.avatar_url;
-      io.to(username).emit('stream-info-updated', info);
+      io.to(username).emit('stream-info-updated', getSanitizedStreamInfo(username, info));
     }
 
     res.json({ success: true, user: updatedUser, message: 'Profile updated successfully' });
@@ -1021,7 +1030,8 @@ io.on('connection', (socket) => {
               title: 'Welcome to my stream!',
               tags: 'Beacon, P2P, Streaming',
               streamer: socket.username,
-              avatar: user ? user.avatar_url : null
+              avatar: user ? user.avatar_url : null,
+              likedBy: new Set()
             });
           }
         }
@@ -1032,6 +1042,12 @@ io.on('connection', (socket) => {
         // Broadcast updated participant count to the room (and acknowledged requester)
         const count = io.sockets.adapter.rooms.get(streamId)?.size || 0;
         io.to(streamId).emit('room-users-update', count);
+
+        // 🌊 Bridge: Notify all viewers about the new viewer count and like count
+        const streamInfo = activeStreams.get(streamId);
+        if (streamInfo) {
+          io.to(streamId).emit('stream-info-updated', getSanitizedStreamInfo(streamId, streamInfo));
+        }
 
         // Send current active poll to the joining user (sanitized)
         if (activePolls.has(streamId)) {
@@ -1071,6 +1087,13 @@ io.on('connection', (socket) => {
 
        const count = io.sockets.adapter.rooms.get(room)?.size || 0;
        io.to(room).emit('room-users-update', count);
+
+       // 🌊 Bridge: Update everyone on the viewer count decrease
+       const streamInfo = activeStreams.get(room);
+       if (streamInfo) {
+         io.to(room).emit('stream-info-updated', getSanitizedStreamInfo(room, streamInfo));
+       }
+
        socket.to(room).emit('user-disconnected', { id: socket.id, username: socket.username });
        socket.currentRoom = null;
        console.log(`Socket ${socket.id} left stream ${room}`);
@@ -1345,13 +1368,14 @@ io.on('connection', (socket) => {
       ...existing,
       title: safeTitle,
       tags: safeTags,
-      streamer: socket.username
+      streamer: socket.username,
+      likedBy: existing.likedBy || new Set()
     };
 
     activeStreams.set(streamId, streamInfo);
 
     // Broadcast update to all viewers in the room
-    io.to(streamId).emit('stream-info-updated', streamInfo);
+    io.to(streamId).emit('stream-info-updated', getSanitizedStreamInfo(streamId, streamInfo));
     console.log(`[StreamInfo] Updated for ${streamId}:`, streamInfo);
   });
 
@@ -1397,6 +1421,26 @@ io.on('connection', (socket) => {
     }
   });
 
+  socket.on('like-stream', ({ streamId, visitorId }) => {
+    if (!streamId || !activeStreams.has(streamId)) return;
+
+    const streamInfo = activeStreams.get(streamId);
+    if (!streamInfo.likedBy) {
+      streamInfo.likedBy = new Set();
+    }
+
+    const userId = socket.isAuthenticated ? socket.username : visitorId;
+    if (!userId) return;
+
+    if (streamInfo.likedBy.has(userId)) {
+      streamInfo.likedBy.delete(userId);
+    } else {
+      streamInfo.likedBy.add(userId);
+    }
+
+    io.to(streamId).emit('stream-info-updated', getSanitizedStreamInfo(streamId, streamInfo));
+  });
+
   socket.on('disconnect', () => {
     console.log('Client disconnected:', socket.id);
     const streamId = socket.currentRoom;
@@ -1427,6 +1471,13 @@ io.on('connection', (socket) => {
       // Socket is automatically removed from rooms on disconnect
       const count = io.sockets.adapter.rooms.get(streamId)?.size || 0;
       io.to(streamId).emit('room-users-update', count);
+
+      // 🌊 Bridge: Update everyone on the viewer count decrease
+      const streamInfo = activeStreams.get(streamId);
+      if (streamInfo) {
+        io.to(streamId).emit('stream-info-updated', getSanitizedStreamInfo(streamId, streamInfo));
+      }
+
       socket.to(streamId).emit('user-disconnected', { id: socket.id, username: socket.username });
     }
   });
