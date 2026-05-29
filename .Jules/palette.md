@@ -67,3 +67,7 @@
 ## 2026-04-01 - Keyboard Visibility for Hover-Based Controls
 **Learning:** UI elements that are only visible on hover (using `group-hover:opacity-100`) are inaccessible to keyboard users unless they also respond to focus. Without a focus-aware visibility trigger, keyboard users will tab into "invisible" interactive elements.
 **Action:** Always pair `group-hover:opacity-100` with `focus-within:opacity-100` on containers that hide interactive controls (like video players or overlay cards) to ensure they are visible when keyboard-focused.
+
+## 2026-04-05 - Unified Focus Pattern for Inputs with Actions
+**Learning:** For inputs with trailing action buttons (like password toggles), applying `focus-within` to a parent container allows for a unified focus ring that encompasses both the input and the button. This prevents disjointed focus states and maintains the "pill" or "box" aesthetic of the design system.
+**Action:** Wrap the input and action button in a container with `focus-within:border-beacon-500`, while keeping the internal input transparent and border-less.
