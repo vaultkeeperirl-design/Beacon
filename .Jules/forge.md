@@ -1,11 +1,5 @@
-## 2024-05-22 - Mesh Cycle Prevention
+## 2026-05-30 - Real-time Stream Metrics and Sanitization
 
-**Learning:** In a decentralized P2P mesh network using a tree topology, naive greedy parent selection can lead to cycles or "islands" where nodes are connected to each other but not to the broadcaster. Implementing a recursive (or iterative) path verification helper (`hasPathToBroadcaster`) ensures that every node in the mesh has a valid upstream path to the root.
+**Learning:** When broadcasting state that includes complex JavaScript types like `Set` over Socket.io, they must be manually converted to serializable formats (e.g., arrays or integers). Native `Set` objects serialize to empty JSON objects `{}`. Additionally, centralizing state sanitization in a helper like `getSanitizedStreamInfo` ensures consistency between REST API responses and real-time socket broadcasts.
 
-**Action:** Always verify upstream connectivity when assigning or re-parenting nodes in a P2P tree to maintain stream integrity for all viewers.
-
-## 2026-03-15 - Raid Notification & Validation
-
-**Learning:** Raid functionality in a streaming platform requires cross-room synchronization. Validating target stream existence in the `activeStreams` Map prevents "dead-end" raids. Calculating viewer counts via `io.sockets.adapter.rooms.get(streamId)?.size` allows for meaningful system announcements in the target stream's chat, enhancing the social connectivity of the platform.
-
-**Action:** Always validate target room state and notify the recipient when implementing features that move or redirect users between rooms or streams.
+**Action:** Always use a sanitization helper before emitting stream metadata or returning it from an API. Ensure that real-time UI synchronization (like viewer counts and like counts) is handled by broadcasting sanitized updates during high-frequency lifecycle events (join, leave, disconnect).
