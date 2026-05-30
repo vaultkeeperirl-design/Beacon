@@ -67,3 +67,7 @@
 ## 2026-04-01 - Keyboard Visibility for Hover-Based Controls
 **Learning:** UI elements that are only visible on hover (using `group-hover:opacity-100`) are inaccessible to keyboard users unless they also respond to focus. Without a focus-aware visibility trigger, keyboard users will tab into "invisible" interactive elements.
 **Action:** Always pair `group-hover:opacity-100` with `focus-within:opacity-100` on containers that hide interactive controls (like video players or overlay cards) to ensure they are visible when keyboard-focused.
+
+## 2025-05-15 - Password Visibility Toggle Accessibility
+**Learning:** Adding a visibility toggle to a password field significantly improves UX by reducing entry errors, but it requires careful ARIA labeling. If the toggle button's `aria-label` contains the word "Password", it can create ambiguity for automated testing tools (like Playwright) that use label-based locators.
+**Action:** Always provide distinct `aria-label` attributes for toggles (e.g., "Show password" vs "Hide password") and use exact match or role-based locators in tests to avoid strict-mode violations.
