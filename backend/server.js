@@ -31,6 +31,10 @@ const io = new Server(server, {
 // Track active streams (where host is present)
 // Map<streamId, { title: string, tags: string, streamer: string }>
 const activeStreams = new Map();
+// ⚡ Performance Optimization: O(1) stream list management
+// Use Map-Array-Index pattern to achieve O(1) random selection and deletions.
+const activeStreamIds = [];
+const streamIdToIndex = new Map();
 // ⚡ Performance Optimization: Track authenticated broadcaster socket IDs per stream for O(1) lookup.
 // Map<streamId, Set<socketId>>
 const broadcasterSessions = new Map();
@@ -39,6 +43,9 @@ const activePolls = new Map();
 // Track stream squads for revenue splits
 // Map<streamId, Array<{ username: string, split: number }>>
 const streamSquads = new Map();
+// Rate limit tracker for Ad Breaks
+// Map<streamId, timestamp>
+const lastAdTrigger = new Map();
 // ⚡ Performance Optimization: Cache relayer splits to avoid O(N) mesh traversals on every tip/ad.
 // Map<streamId, { relayers: Array, totalRelayBandwidth: number, timestamp: number }>
 const relayerSplitsCache = new Map();
@@ -119,22 +126,57 @@ const cleanupPoll = (streamId, notifyViewers = false) => {
 };
 
 /**
- * Selects a random stream ID from active streams without creating an intermediate array.
- * ⚡ Performance Optimization: This reduces GC pressure and memory usage to O(1) by avoiding
- * Array.from(). While it maintains O(N) time complexity for the traversal, it is
- * significantly more efficient for the Node.js heap in high-concurrency environments.
+ * Activates or updates a stream's metadata.
+ * Manages the activeStreamIds array and streamIdToIndex Map for O(1) lookups.
+ * @param {string} streamId - The ID of the stream.
+ * @param {object} info - Stream metadata (title, tags, streamer, etc).
+ */
+const activateStream = (streamId, info) => {
+  if (!streamId) return;
+
+  if (!activeStreams.has(streamId)) {
+    streamIdToIndex.set(streamId, activeStreamIds.length);
+    activeStreamIds.push(streamId);
+  }
+  activeStreams.set(streamId, info);
+};
+
+/**
+ * Deactivates a stream and performs O(1) cleanup using the "swap-and-pop" technique.
+ * Consolidates cleanup of all stream-related transient state.
+ * @param {string} streamId - The ID of the stream to deactivate.
+ */
+const deactivateStream = (streamId) => {
+  if (!activeStreams.has(streamId)) return;
+
+  // Swap-and-pop for O(1) array deletion
+  const index = streamIdToIndex.get(streamId);
+  const lastId = activeStreamIds[activeStreamIds.length - 1];
+
+  activeStreamIds[index] = lastId;
+  streamIdToIndex.set(lastId, index);
+
+  activeStreamIds.pop();
+  streamIdToIndex.delete(streamId);
+  activeStreams.delete(streamId);
+
+  // Consolidate cleanup of all stream-related transient state
+  streamSquads.delete(streamId);
+  lastAdTrigger.delete(streamId);
+  relayerSplitsCache.delete(streamId);
+  cleanupPoll(streamId, true);
+};
+
+/**
+ * Selects a random stream ID from active streams.
+ * ⚡ Performance Optimization: O(1) selection via direct array indexing.
  * @returns {string|null} A random stream ID, or null if no streams are active.
  */
 const getRandomStreamId = () => {
-  const size = activeStreams.size;
+  const size = activeStreamIds.length;
   if (size === 0) return null;
   const randomIndex = Math.floor(Math.random() * size);
-  let i = 0;
-  for (const id of activeStreams.keys()) {
-    if (i === randomIndex) return id;
-    i++;
-  }
-  return null;
+  return activeStreamIds[randomIndex];
 };
 
 /**
@@ -301,17 +343,12 @@ app.get('/api/streams', (req, res) => {
   const streams = [];
   let skipped = 0;
 
-  // ⚡ Performance Optimization: Iterator-based pagination
-  // Using Array.from(activeStreams.entries()) creates a full intermediate array (O(N)),
-  // which causes memory pressure and CPU spikes as the number of streams grows.
-  // This for...of loop iterates only up to (offset + limit), achieving O(offset + limit).
-  for (const [id, info] of activeStreams) {
-    if (skipped < offset) {
-      skipped++;
-      continue;
-    }
-    if (streams.length >= limit) break;
-
+  // ⚡ Performance Optimization: O(limit) array-based pagination
+  // Previously, this used a for...of loop over a Map which was O(offset + limit).
+  // By using the activeStreamIds array, we can jump directly to the offset.
+  for (let i = offset; i < Math.min(offset + limit, activeStreamIds.length); i++) {
+    const id = activeStreamIds[i];
+    const info = activeStreams.get(id);
     const viewersCount = io.sockets.adapter.rooms.get(id)?.size || 0;
     streams.push({
       id,
@@ -668,10 +705,6 @@ app.post('/api/tip', authenticateToken, (req, res) => {
   }
 });
 
-// Rate limit tracker for Ad Breaks
-// Map<streamId, timestamp>
-const lastAdTrigger = new Map();
-
 // Trigger Ad Break (Distribute Ad Revenue)
 app.post('/api/ads/trigger', authenticateToken, (req, res) => {
   const { streamId } = req.body;
@@ -979,12 +1012,7 @@ io.on('connection', (socket) => {
        // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
        // activeStreams logic: If host leaves, redirect viewers
        if (socket.isAuthenticated && socket.username === prevRoom && activeStreams.has(prevRoom) && !isAnotherBroadcasterActive(prevRoom, socket.id)) {
-          activeStreams.delete(prevRoom);
-          streamSquads.delete(prevRoom);
-          lastAdTrigger.delete(prevRoom);
-          relayerSplitsCache.delete(prevRoom);
-          // Check for active poll and clear its timeout
-          cleanupPoll(prevRoom, true);
+          deactivateStream(prevRoom);
           const redirect = getRandomStreamId();
           socket.to(prevRoom).emit('stream-ended', { redirect });
        }
@@ -1017,7 +1045,7 @@ io.on('connection', (socket) => {
 
           if (!activeStreams.has(streamId)) {
             const user = getUserStmt.get(socket.username);
-            activeStreams.set(streamId, {
+            activateStream(streamId, {
               title: 'Welcome to my stream!',
               tags: 'Beacon, P2P, Streaming',
               streamer: socket.username,
@@ -1054,12 +1082,7 @@ io.on('connection', (socket) => {
        // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
        // activeStreams logic: If host leaves, redirect viewers
        if (socket.isAuthenticated && socket.username === room && activeStreams.has(room) && !isAnotherBroadcasterActive(room, socket.id)) {
-          activeStreams.delete(room);
-          streamSquads.delete(room);
-          lastAdTrigger.delete(room);
-          relayerSplitsCache.delete(room);
-          // Check for active poll and clear its timeout
-          cleanupPoll(room, true);
+          deactivateStream(room);
           const redirect = getRandomStreamId();
           socket.to(room).emit('stream-ended', { redirect });
        }
@@ -1306,13 +1329,9 @@ io.on('connection', (socket) => {
     if (activeStreams.has(streamId)) {
       const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
 
-      activeStreams.delete(streamId);
+      deactivateStream(streamId);
       // ⚡ Performance Optimization: Clear broadcaster sessions for raiding stream
       broadcasterSessions.delete(streamId);
-      streamSquads.delete(streamId);
-      lastAdTrigger.delete(streamId);
-      relayerSplitsCache.delete(streamId);
-      cleanupPoll(streamId, true);
 
       // 🌉 Bridge: Notify the target stream's chat about the incoming raid
       io.to(targetId).emit('chat-message', {
@@ -1348,7 +1367,7 @@ io.on('connection', (socket) => {
       streamer: socket.username
     };
 
-    activeStreams.set(streamId, streamInfo);
+    activateStream(streamId, streamInfo);
 
     // Broadcast update to all viewers in the room
     io.to(streamId).emit('stream-info-updated', streamInfo);
@@ -1410,12 +1429,7 @@ io.on('connection', (socket) => {
       // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
       // activeStreams logic: If host leaves, redirect viewers
       if (socket.isAuthenticated && socket.username === streamId && activeStreams.has(streamId) && !isAnotherBroadcasterActive(streamId, socket.id)) {
-          activeStreams.delete(streamId);
-          streamSquads.delete(streamId);
-          lastAdTrigger.delete(streamId);
-          relayerSplitsCache.delete(streamId);
-
-          cleanupPoll(streamId, true);
+          deactivateStream(streamId);
 
           const redirect = getRandomStreamId();
           socket.to(streamId).emit('stream-ended', { redirect });
