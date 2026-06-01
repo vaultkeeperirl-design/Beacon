@@ -106,7 +106,12 @@ const Chat = memo(function Chat({
       {showHeader && (
         <div className="p-3 border-b border-neutral-800 font-bold text-center uppercase tracking-wider text-xs text-neutral-500 bg-neutral-900/50 backdrop-blur-sm flex justify-between px-4">
           <span>Stream Chat</span>
-          <span className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'} self-center`} title={isConnected ? 'Connected' : 'Disconnected'}></span>
+          <span
+            className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'} self-center`}
+            title={isConnected ? 'Connected' : 'Disconnected'}
+            role="img"
+            aria-label={isConnected ? 'Connected' : 'Disconnected'}
+          ></span>
         </div>
       )}
 

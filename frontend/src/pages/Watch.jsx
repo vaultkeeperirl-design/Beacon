@@ -134,7 +134,11 @@ export default function Watch() {
            <VideoPlayer stream={remoteStream} />
            {!remoteStream && (
              <div className="absolute top-0 left-0 w-full h-full bg-black flex items-center justify-center flex-col z-10 aspect-video rounded-lg ring-1 ring-neutral-800">
-                <div className="w-10 h-10 border-4 border-beacon-500 border-t-transparent rounded-full animate-spin mb-4"></div>
+                <div
+                  className="w-10 h-10 border-4 border-beacon-500 border-t-transparent rounded-full animate-spin mb-4"
+                  role="status"
+                  aria-label="Loading"
+                ></div>
                 <p className="text-white font-medium animate-pulse">
                   {hasStarted ? "Reconnecting to Mesh..." : "Waiting for host to go live..."}
                 </p>
@@ -161,7 +165,10 @@ export default function Watch() {
                  <span className="bg-neutral-800 px-2 py-0.5 rounded text-beacon-400 font-medium border border-neutral-700">Decentralized</span>
                  <span className="hidden md:inline">•</span>
                  <span className="flex items-center gap-1 text-red-500 font-semibold bg-red-500/10 px-2 py-0.5 rounded border border-red-500/20">
-                    <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
+                    <span
+                      className="w-2 h-2 rounded-full bg-red-500 animate-pulse"
+                      aria-hidden="true"
+                    ></span>
                     LIVE
                  </span>
                  <span className="hidden md:inline">•</span>

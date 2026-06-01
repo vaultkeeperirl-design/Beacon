@@ -53,7 +53,10 @@ const VideoControls = memo(({
           </div>
 
           <div className="flex items-center gap-2 text-sm font-bold text-red-500 uppercase tracking-widest bg-red-500/10 px-2 py-0.5 rounded border border-red-500/20">
-             <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
+             <span
+               className="w-2 h-2 rounded-full bg-red-500 animate-pulse"
+               aria-hidden="true"
+             ></span>
              LIVE
           </div>
         </div>
