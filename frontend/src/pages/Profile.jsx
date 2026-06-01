@@ -515,7 +515,10 @@ export default function Profile() {
             <div>
               <p className="text-xs font-bold text-neutral-500 uppercase tracking-widest mb-1">Node Status</p>
               <div className="flex items-center gap-2 mt-1">
-                <div className={`w-3 h-3 rounded-full ${isSharing ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`}></div>
+                <div
+                  className={`w-3 h-3 rounded-full ${isSharing ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`}
+                  aria-hidden="true"
+                ></div>
                 <h3 className="text-2xl font-bold text-white">{isSharing ? 'Online' : 'Offline'}</h3>
               </div>
             </div>

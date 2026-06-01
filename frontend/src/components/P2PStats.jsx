@@ -17,7 +17,10 @@ export default function P2PStats() {
           <span className="font-semibold text-sm text-white">Node Status</span>
         </div>
         <div className="flex items-center gap-1.5">
-          <div className={`w-2 h-2 rounded-full ${isSharing ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`}></div>
+          <div
+            className={`w-2 h-2 rounded-full ${isSharing ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`}
+            aria-hidden="true"
+          ></div>
           <span className="text-xs text-neutral-400">{isSharing ? 'Relaying' : 'Offline'}</span>
         </div>
       </div>

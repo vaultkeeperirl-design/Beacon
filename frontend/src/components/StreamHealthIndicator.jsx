@@ -37,14 +37,20 @@ const StreamHealthIndicator = memo(function StreamHealthIndicator({
   if (isBroadcastView) {
     return (
       <>
-        <span className={`animate-pulse ${streamHealth.color}`}>●</span> Stream Health: {streamHealth.text}
+        <span
+          className={`animate-pulse ${streamHealth.color}`}
+          aria-hidden="true"
+        >●</span> Stream Health: {streamHealth.text}
       </>
     );
   }
 
   return (
     <span className="flex items-center gap-1 text-neutral-400 font-semibold px-2 py-0.5 rounded border border-neutral-700 bg-neutral-800">
-       <span className={`w-2 h-2 rounded-full animate-pulse ${streamHealth.color.replace('text-', 'bg-')}`}></span>
+       <span
+         className={`w-2 h-2 rounded-full animate-pulse ${streamHealth.color.replace('text-', 'bg-')}`}
+         aria-hidden="true"
+       ></span>
        {streamHealth.text}
     </span>
   );

@@ -67,3 +67,7 @@
 ## 2026-04-01 - Keyboard Visibility for Hover-Based Controls
 **Learning:** UI elements that are only visible on hover (using `group-hover:opacity-100`) are inaccessible to keyboard users unless they also respond to focus. Without a focus-aware visibility trigger, keyboard users will tab into "invisible" interactive elements.
 **Action:** Always pair `group-hover:opacity-100` with `focus-within:opacity-100` on containers that hide interactive controls (like video players or overlay cards) to ensure they are visible when keyboard-focused.
+
+## 2026-04-02 - Redundant ARIA Labels for Status Indicators
+**Learning:** Adding `aria-label` to status dots (like "Live" indicators) that are adjacent to the same text (e.g., the word "LIVE") creates redundant and noisy announcements for screen reader users (e.g., "Live LIVE").
+**Action:** Use `aria-hidden="true"` for decorative status indicators when they are next to descriptive text. Only use `aria-label` and `role="img"` for standalone status indicators or when providing additional context.
