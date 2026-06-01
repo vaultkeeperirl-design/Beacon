@@ -1,9 +1,9 @@
 import VideoPlayer from '../components/VideoPlayer';
 import Chat from '../components/Chat';
 import axios from 'axios';
-import { Share2, ThumbsUp, MoreHorizontal, UserPlus, UserCheck, Check } from 'lucide-react';
+import { Share2, ThumbsUp, MoreHorizontal, UserPlus, UserCheck, Check, Users } from 'lucide-react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useP2PSettings } from '../context/P2PContext';
 import { useFollowing } from '../context/FollowingContext';
 import { useSocket } from '../hooks/useSocket';
@@ -12,17 +12,41 @@ import StreamHealthIndicator from '../components/StreamHealthIndicator';
 import TipButton from '../components/TipButton';
 import { API_URL } from '../config/api';
 
-import { useState } from 'react';
-
 export default function Watch() {
   const { id } = useParams();
   const { username } = useP2PSettings();
   const [hasStarted, setHasStarted] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
+
+  // Persistence logic for Guest Likes
+  const visitorId = useMemo(() => {
+    let vid = localStorage.getItem('beacon_visitor_id');
+    if (!vid) {
+      vid = crypto.randomUUID();
+      localStorage.setItem('beacon_visitor_id', vid);
+    }
+    return vid;
+  }, []);
+
+  const [isLiked, setIsLiked] = useState(() => {
+    const saved = localStorage.getItem('beacon_liked_streams');
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        return !!parsed[id];
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  });
+
   const [streamInfo, setStreamInfo] = useState({
     title: 'Building a P2P streaming app from scratch',
     tags: 'P2P, Decentralized, WebRTC, React, Coding, Open Source',
-    streamer: id
+    streamer: id,
+    likeCount: 0,
+    viewers: 0
   });
   const navigate = useNavigate();
   // Using useP2PSettings to avoid re-rendering the whole page every second when stats update
@@ -59,6 +83,22 @@ export default function Watch() {
   useEffect(() => {
     if (id) {
        setCurrentStreamId(id);
+
+       // Reset like state based on current stream from local storage
+       const saved = localStorage.getItem('beacon_liked_streams');
+       if (saved) {
+         try {
+           const parsed = JSON.parse(saved);
+           // eslint-disable-next-line react-hooks/set-state-in-effect
+           setIsLiked(!!parsed[id]);
+         } catch {
+           // eslint-disable-next-line react-hooks/set-state-in-effect
+           setIsLiked(false);
+         }
+       } else {
+         // eslint-disable-next-line react-hooks/set-state-in-effect
+         setIsLiked(false);
+       }
     }
     return () => {
        setCurrentStreamId(null);
@@ -109,6 +149,33 @@ export default function Watch() {
     if (navigator.clipboard) {
       navigator.clipboard.writeText(window.location.href);
       setIsCopied(true);
+    }
+  };
+
+  const handleLike = () => {
+    if (socket && id) {
+      socket.emit('like-stream', { streamId: id, visitorId });
+      const newLikedState = !isLiked;
+      setIsLiked(newLikedState);
+
+      // Optimistic Update for likeCount
+      setStreamInfo(prev => ({
+        ...prev,
+        likeCount: Math.max(0, (prev.likeCount || 0) + (newLikedState ? 1 : -1))
+      }));
+
+      // Persist to local storage
+      const saved = localStorage.getItem('beacon_liked_streams');
+      let parsed = {};
+      if (saved) {
+        try { parsed = JSON.parse(saved); } catch { parsed = {}; }
+      }
+      if (newLikedState) {
+        parsed[id] = true;
+      } else {
+        delete parsed[id];
+      }
+      localStorage.setItem('beacon_liked_streams', JSON.stringify(parsed));
     }
   };
 
@@ -165,6 +232,11 @@ export default function Watch() {
                     LIVE
                  </span>
                  <span className="hidden md:inline">•</span>
+                 <div className="flex items-center gap-1.5 bg-neutral-800 px-2 py-0.5 rounded border border-neutral-700 text-neutral-300">
+                    <Users className="w-3.5 h-3.5 text-beacon-500" />
+                    <span className="font-mono font-bold text-xs">{streamInfo.viewers || 0}</span>
+                 </div>
+                 <span className="hidden md:inline">•</span>
                  <StreamHealthIndicator peers={peers} isViewer={true} hasStarted={hasStarted} remoteStream={remoteStream} />
                </div>
              </div>
@@ -183,11 +255,13 @@ export default function Watch() {
                   <span>{isFollowed ? 'Following' : 'Follow'}</span>
                 </button>
                 <button
-                  className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700"
-                  aria-label="Like stream"
-                  title="Like stream"
+                  onClick={handleLike}
+                  className={`flex items-center gap-2 px-4 py-2.5 bg-neutral-800 hover:bg-neutral-700 rounded-lg transition-all border ${isLiked ? 'text-beacon-500 border-beacon-500/50 bg-beacon-500/5' : 'text-neutral-400 border-neutral-700'}`}
+                  aria-label={isLiked ? "Unlike stream" : "Like stream"}
+                  title={isLiked ? "Unlike stream" : "Like stream"}
                 >
-                  <ThumbsUp className="w-5 h-5" />
+                  <ThumbsUp className={`w-5 h-5 ${isLiked ? 'fill-current' : ''}`} />
+                  <span className="font-mono font-bold text-sm">{streamInfo.likeCount || 0}</span>
                 </button>
                 <button
                   onClick={handleShare}
