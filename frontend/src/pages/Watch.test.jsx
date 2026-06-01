@@ -120,6 +120,83 @@ describe('Watch Page', () => {
     expect(moreButton).toBeInTheDocument();
   });
 
+  it('handles liking a stream correctly', async () => {
+    // Mock crypto.randomUUID for visitorId
+    const mockUUID = '123e4567-e89b-12d3-a456-426614174000';
+    vi.stubGlobal('crypto', { randomUUID: () => mockUUID });
+    localStorage.clear();
+
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={['/watch/test-stream']}>
+          <Routes>
+            <Route path="/watch/:id" element={<Watch />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
+    const likeButton = screen.getByLabelText(/like stream/i);
+
+    // Initial state: not liked
+    expect(likeButton).not.toHaveClass('text-beacon-500');
+
+    // Click like
+    await userEvent.click(likeButton);
+
+    // Verify socket emission
+    expect(mockSocket.emit).toHaveBeenLastCalledWith('like-stream', {
+      streamId: 'test-stream',
+      visitorId: mockUUID
+    });
+
+    // Verify UI update (optimistic toggle)
+    expect(likeButton).toHaveAttribute('aria-label', expect.stringMatching(/unlike stream/i));
+    expect(likeButton).toHaveClass('text-beacon-500');
+
+    // Verify localStorage persistence
+    const saved = JSON.parse(localStorage.getItem('beacon_liked_streams'));
+    expect(saved['test-stream']).toBe(true);
+  });
+
+  it('updates viewer and like counts from stream-info-updated event', async () => {
+    let streamInfoCallback;
+    mockSocket.on.mockImplementation((event, cb) => {
+      if (event === 'stream-info-updated') {
+        streamInfoCallback = cb;
+      }
+    });
+
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={['/watch/test-stream']}>
+          <Routes>
+            <Route path="/watch/:id" element={<Watch />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
+    // Verify initial counts (mocked return from axios)
+    // streamInfo initial state has 0, then axios sets it.
+    // Our mock axios returns no likeCount/viewers, so they should be 0 or undefined.
+
+    // Update info via socket
+    await act(async () => {
+      streamInfoCallback({
+        title: 'New Title',
+        tags: 'new, tags',
+        streamer: 'test-stream',
+        likeCount: 42,
+        viewers: 1337
+      });
+    });
+
+    expect(screen.getByText('42')).toBeInTheDocument();
+    expect(screen.getByText('1337')).toBeInTheDocument();
+    expect(screen.getByText('New Title')).toBeInTheDocument();
+  });
+
   it('fetches stream info on load and sets it', async () => {
     await act(async () => {
       render(
