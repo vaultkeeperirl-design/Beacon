@@ -9,3 +9,14 @@
 body {
   @apply bg-neutral-900 text-white antialiased;
 }
+
+@layer utilities {
+  .animate-bounce-short {
+    animation: bounce-short 0.5s ease-in-out;
+  }
+
+  @keyframes bounce-short {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-4px); }
+  }
+}
