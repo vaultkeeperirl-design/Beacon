@@ -177,6 +177,8 @@ const Chat = memo(function Chat({
                      type="button"
                      onClick={() => addEmote(emote)}
                      className="w-8 h-8 flex items-center justify-center hover:bg-neutral-800 rounded transition-colors text-lg"
+                     aria-label={`Insert ${emote} emote`}
+                     title={`Insert ${emote} emote`}
                    >
                      {emote}
                    </button>
