@@ -92,7 +92,7 @@ describe('Watch Page', () => {
       peers: [],
     });
 
-    axios.get.mockResolvedValue({ data: { title: 'Test Stream Title', tags: 'test, tags', streamer: 'test-stream' } });
+    axios.get.mockResolvedValue({ data: { title: 'Test Stream Title', tags: 'test, tags', streamer: 'test-stream', likeCount: 5, viewers: 10, id: 'test-stream' } });
   });
 
   it('renders action buttons with accessible labels', async () => {
@@ -110,6 +110,8 @@ describe('Watch Page', () => {
     // We search by label text which simulates screen reader access
     const likeButton = screen.getByLabelText(/like stream/i);
     expect(likeButton).toBeInTheDocument();
+    expect(screen.getByText('5')).toBeInTheDocument(); // Like count
+    expect(screen.getByText('10')).toBeInTheDocument(); // Viewer count
 
     // Check for "Share" button (Share2 icon)
     const shareButton = screen.getByLabelText(/share stream/i);
@@ -223,6 +225,35 @@ describe('Watch Page', () => {
     });
 
     expect(mockNavigate).toHaveBeenCalledWith('/watch/new-stream');
+  });
+
+  it('handles like toggle correctly', async () => {
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={['/watch/test-stream']}>
+          <Routes>
+            <Route path="/watch/:id" element={<Watch />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
+    const likeButton = screen.getByLabelText(/like stream/i);
+
+    // Click like
+    await userEvent.click(likeButton);
+
+    // Should update UI optimistically (5 -> 6)
+    expect(screen.getByText('6')).toBeInTheDocument();
+    expect(likeButton).toHaveAttribute('aria-label', 'Unlike stream');
+    expect(mockSocket.emit).toHaveBeenCalledWith('toggle-like', expect.objectContaining({
+      streamId: 'test-stream'
+    }));
+
+    // Click again to unlike
+    await userEvent.click(likeButton);
+    expect(screen.getByText('5')).toBeInTheDocument();
+    expect(likeButton).toHaveAttribute('aria-label', 'Like stream');
   });
 
   it('redirects to home when stream-ended event is received without redirect', async () => {
