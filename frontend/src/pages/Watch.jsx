@@ -1,9 +1,9 @@
 import VideoPlayer from '../components/VideoPlayer';
 import Chat from '../components/Chat';
 import axios from 'axios';
-import { Share2, ThumbsUp, MoreHorizontal, UserPlus, UserCheck, Check } from 'lucide-react';
+import { Share2, ThumbsUp, MoreHorizontal, UserPlus, UserCheck, Check, Users } from 'lucide-react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useP2PSettings } from '../context/P2PContext';
 import { useFollowing } from '../context/FollowingContext';
 import { useSocket } from '../hooks/useSocket';
@@ -19,10 +19,28 @@ export default function Watch() {
   const { username } = useP2PSettings();
   const [hasStarted, setHasStarted] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
+
+  // Visitor ID for guest likes (persistent per browser)
+  const visitorId = useMemo(() => {
+    let vid = localStorage.getItem('beacon_visitor_id');
+    if (!vid) {
+      vid = crypto.randomUUID();
+      localStorage.setItem('beacon_visitor_id', vid);
+    }
+    return vid;
+  }, []);
+
+  const [isLiked, setIsLiked] = useState(() => {
+    const liked = JSON.parse(localStorage.getItem('beacon_liked_streams') || '{}');
+    return !!liked[id];
+  });
+
   const [streamInfo, setStreamInfo] = useState({
     title: 'Building a P2P streaming app from scratch',
     tags: 'P2P, Decentralized, WebRTC, React, Coding, Open Source',
-    streamer: id
+    streamer: id,
+    viewers: 0,
+    likeCount: 0
   });
   const navigate = useNavigate();
   // Using useP2PSettings to avoid re-rendering the whole page every second when stats update
@@ -127,6 +145,31 @@ export default function Watch() {
     }
   };
 
+  const handleLike = () => {
+    if (!socket) return;
+
+    // Optimistic UI update
+    const newLikedState = !isLiked;
+    setIsLiked(newLikedState);
+
+    setStreamInfo(prev => ({
+      ...prev,
+      likeCount: newLikedState ? prev.likeCount + 1 : Math.max(0, prev.likeCount - 1)
+    }));
+
+    // Persist like state locally
+    const liked = JSON.parse(localStorage.getItem('beacon_liked_streams') || '{}');
+    if (newLikedState) {
+      liked[id] = true;
+    } else {
+      delete liked[id];
+    }
+    localStorage.setItem('beacon_liked_streams', JSON.stringify(liked));
+
+    // Emit event to server
+    socket.emit('like-stream', { streamId: id, visitorId });
+  };
+
   return (
     <div className="flex flex-col lg:flex-row gap-6 h-[calc(100vh-64px)] overflow-hidden">
       <div className="flex-1 flex flex-col h-full overflow-y-auto lg:overflow-hidden pb-20 lg:pb-0 pr-0 lg:pr-80">
@@ -165,6 +208,16 @@ export default function Watch() {
                     LIVE
                  </span>
                  <span className="hidden md:inline">•</span>
+                 <span className="flex items-center gap-1.5 text-neutral-300 font-medium">
+                    <Users className="w-4 h-4 text-neutral-500" />
+                    {streamInfo.viewers || 0}
+                 </span>
+                 <span className="hidden md:inline">•</span>
+                 <span className="flex items-center gap-1.5 text-neutral-300 font-medium">
+                    <ThumbsUp className={`w-4 h-4 ${isLiked ? 'text-beacon-500 fill-beacon-500' : 'text-neutral-500'}`} />
+                    {streamInfo.likeCount || 0}
+                 </span>
+                 <span className="hidden md:inline">•</span>
                  <StreamHealthIndicator peers={peers} isViewer={true} hasStarted={hasStarted} remoteStream={remoteStream} />
                </div>
              </div>
@@ -183,11 +236,16 @@ export default function Watch() {
                   <span>{isFollowed ? 'Following' : 'Follow'}</span>
                 </button>
                 <button
-                  className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700"
-                  aria-label="Like stream"
-                  title="Like stream"
+                  onClick={handleLike}
+                  className={`p-2.5 rounded-lg transition-all border transform active:scale-95 ${
+                    isLiked
+                      ? 'bg-beacon-600/10 border-beacon-500/50 text-beacon-500 shadow-lg shadow-beacon-500/10'
+                      : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white border-neutral-700'
+                  }`}
+                  aria-label={isLiked ? "Unlike stream" : "Like stream"}
+                  title={isLiked ? "Unlike stream" : "Like stream"}
                 >
-                  <ThumbsUp className="w-5 h-5" />
+                  <ThumbsUp className={`w-5 h-5 ${isLiked ? 'fill-current' : ''}`} />
                 </button>
                 <button
                   onClick={handleShare}
