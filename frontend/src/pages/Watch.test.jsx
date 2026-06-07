@@ -120,6 +120,32 @@ describe('Watch Page', () => {
     expect(moreButton).toBeInTheDocument();
   });
 
+  it('displays viewer count and likes count', async () => {
+    // Set mock data with viewers and likes
+    axios.get.mockResolvedValue({
+      data: {
+        title: 'Metric Stream',
+        tags: 'test',
+        streamer: 'tester',
+        viewers: 42,
+        likes: 7
+      }
+    });
+
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={['/watch/test-stream']}>
+          <Routes>
+            <Route path="/watch/:id" element={<Watch />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
+    expect(screen.getByText('42')).toBeInTheDocument();
+    expect(screen.getByText('7')).toBeInTheDocument();
+  });
+
   it('fetches stream info on load and sets it', async () => {
     await act(async () => {
       render(
