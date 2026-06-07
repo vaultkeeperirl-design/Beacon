@@ -31,6 +31,10 @@ const io = new Server(server, {
 // Track active streams (where host is present)
 // Map<streamId, { title: string, tags: string, streamer: string }>
 const activeStreams = new Map();
+// ⚡ Map-Array-Index pattern for O(1) random selection and removals.
+const activeStreamIds = [];
+const streamIdToIndex = new Map();
+const streamLikes = new Map();
 // ⚡ Performance Optimization: Track authenticated broadcaster socket IDs per stream for O(1) lookup.
 // Map<streamId, Set<socketId>>
 const broadcasterSessions = new Map();
@@ -96,6 +100,43 @@ const getFollowingStmt = db.prepare(`
 `);
 const registerUserStmt = db.prepare('INSERT INTO Users (username, password_hash, avatar_url, bio, credits) VALUES (?, ?, ?, ?, ?)');
 
+const broadcastStreamInfo = (streamId) => {
+  const info = activeStreams.get(streamId);
+  if (!info) return;
+  io.to(streamId).emit('stream-info-updated', {
+    ...info,
+    viewers: io.sockets.adapter.rooms.get(streamId)?.size || 0,
+    likes: streamLikes.get(streamId)?.size || 0
+  });
+};
+
+const activateStream = (streamId, info) => {
+  if (!activeStreams.has(streamId)) {
+    streamIdToIndex.set(streamId, activeStreamIds.length);
+    activeStreamIds.push(streamId);
+  }
+  activeStreams.set(streamId, info);
+  broadcastStreamInfo(streamId);
+};
+
+const deactivateStream = (streamId) => {
+  if (!activeStreams.has(streamId)) return;
+  activeStreams.delete(streamId);
+  streamLikes.delete(streamId);
+  streamSquads.delete(streamId);
+  lastAdTrigger.delete(streamId);
+  relayerSplitsCache.delete(streamId);
+  cleanupPoll(streamId, true);
+  const idx = streamIdToIndex.get(streamId);
+  if (idx !== undefined) {
+    const last = activeStreamIds[activeStreamIds.length - 1];
+    activeStreamIds[idx] = last;
+    streamIdToIndex.set(last, idx);
+    activeStreamIds.pop();
+    streamIdToIndex.delete(streamId);
+  }
+};
+
 /**
  * Forcefully ends an active poll for a stream and optionally notifies viewers.
  * @param {string} streamId - The ID of the stream.
@@ -126,15 +167,8 @@ const cleanupPoll = (streamId, notifyViewers = false) => {
  * @returns {string|null} A random stream ID, or null if no streams are active.
  */
 const getRandomStreamId = () => {
-  const size = activeStreams.size;
-  if (size === 0) return null;
-  const randomIndex = Math.floor(Math.random() * size);
-  let i = 0;
-  for (const id of activeStreams.keys()) {
-    if (i === randomIndex) return id;
-    i++;
-  }
-  return null;
+  const size = activeStreamIds.length;
+  return size === 0 ? null : activeStreamIds[Math.floor(Math.random() * size)];
 };
 
 /**
@@ -293,51 +327,19 @@ const distributeCreditsToStream = (streamId, amount, tipper = null) => {
 
 // REST API Endpoints
 
-// Get Active Streams
 app.get('/api/streams', (req, res) => {
-  const limit = parseInt(req.query.limit) || 100;
-  const offset = parseInt(req.query.offset) || 0;
-
-  const streams = [];
-  let skipped = 0;
-
-  // ⚡ Performance Optimization: Iterator-based pagination
-  // Using Array.from(activeStreams.entries()) creates a full intermediate array (O(N)),
-  // which causes memory pressure and CPU spikes as the number of streams grows.
-  // This for...of loop iterates only up to (offset + limit), achieving O(offset + limit).
-  for (const [id, info] of activeStreams) {
-    if (skipped < offset) {
-      skipped++;
-      continue;
-    }
-    if (streams.length >= limit) break;
-
-    const viewersCount = io.sockets.adapter.rooms.get(id)?.size || 0;
-    streams.push({
-      id,
-      ...info,
-      viewers: viewersCount
-    });
+  const limit = Math.min(parseInt(req.query.limit) || 100, 100), offset = Math.max(parseInt(req.query.offset) || 0, 0), streams = [];
+  for (let i = offset; i < offset + limit && i < activeStreamIds.length; i++) {
+    const id = activeStreamIds[i], info = activeStreams.get(id);
+    if (info) streams.push({ id, ...info, viewers: io.sockets.adapter.rooms.get(id)?.size || 0, likes: streamLikes.get(id)?.size || 0 });
   }
-
   res.json(streams);
 });
 
-// Get Stream Detail
 app.get('/api/streams/:streamId', (req, res) => {
-  const { streamId } = req.params;
-  const info = activeStreams.get(streamId);
-
-  if (!info) {
-    return res.status(404).json({ error: 'Stream not found or offline' });
-  }
-
-  const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
-  res.json({
-    id: streamId,
-    ...info,
-    viewers: viewersCount
-  });
+  const { streamId } = req.params, info = activeStreams.get(streamId);
+  if (!info) return res.status(404).json({ error: 'Stream offline' });
+  res.json({ id: streamId, ...info, viewers: io.sockets.adapter.rooms.get(streamId)?.size || 0, likes: streamLikes.get(streamId)?.size || 0 });
 });
 
 // Register
@@ -930,6 +932,15 @@ io.on('connection', (socket) => {
     });
   });
 
+  socket.on('like-stream', ({ streamId }) => {
+    if (!streamId || socket.currentRoom !== streamId) return;
+    const userId = socket.isAuthenticated ? socket.username : socket.id;
+    if (!streamLikes.has(streamId)) streamLikes.set(streamId, new Set());
+    const likes = streamLikes.get(streamId);
+    likes.has(userId) ? likes.delete(userId) : likes.add(userId);
+    broadcastStreamInfo(streamId);
+  });
+
   socket.on('join-stream', (data) => {
     const streamId = (typeof data === 'string' ? data : data?.streamId) || null;
     const accountName = typeof data === 'object' ? data?.username : null;
@@ -976,17 +987,9 @@ io.on('connection', (socket) => {
           updateBroadcasterSession(prevRoom, socket.id, false);
        }
 
-       // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
-       // activeStreams logic: If host leaves, redirect viewers
        if (socket.isAuthenticated && socket.username === prevRoom && activeStreams.has(prevRoom) && !isAnotherBroadcasterActive(prevRoom, socket.id)) {
-          activeStreams.delete(prevRoom);
-          streamSquads.delete(prevRoom);
-          lastAdTrigger.delete(prevRoom);
-          relayerSplitsCache.delete(prevRoom);
-          // Check for active poll and clear its timeout
-          cleanupPoll(prevRoom, true);
-          const redirect = getRandomStreamId();
-          socket.to(prevRoom).emit('stream-ended', { redirect });
+          deactivateStream(prevRoom);
+          socket.to(prevRoom).emit('stream-ended', { redirect: getRandomStreamId() });
        }
 
        socket.leave(prevRoom);
@@ -1009,21 +1012,10 @@ io.on('connection', (socket) => {
             socket.to(streamId).emit('user-connected', { id: socket.id, username: socket.username });
         }
 
-        // 🛡️ SECURITY: Only authenticated hosts can start an active stream session
-        // If the user is the host, mark stream as active
         if (socket.isAuthenticated && socket.username === streamId) {
-          // ⚡ Performance Optimization: Track broadcaster session
           updateBroadcasterSession(streamId, socket.id, true);
-
-          if (!activeStreams.has(streamId)) {
-            const user = getUserStmt.get(socket.username);
-            activeStreams.set(streamId, {
-              title: 'Welcome to my stream!',
-              tags: 'Beacon, P2P, Streaming',
-              streamer: socket.username,
-              avatar: user ? user.avatar_url : null
-            });
-          }
+          const user = getUserStmt.get(socket.username), existing = activeStreams.get(streamId) || {};
+          activateStream(streamId, { title: existing.title || 'Welcome to my stream!', tags: existing.tags || 'Beacon, P2P, Streaming', streamer: socket.username, avatar: user ? user.avatar_url : existing.avatar });
         }
 
         // Add to Mesh Tracker
@@ -1051,17 +1043,9 @@ io.on('connection', (socket) => {
           updateBroadcasterSession(room, socket.id, false);
        }
 
-       // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
-       // activeStreams logic: If host leaves, redirect viewers
        if (socket.isAuthenticated && socket.username === room && activeStreams.has(room) && !isAnotherBroadcasterActive(room, socket.id)) {
-          activeStreams.delete(room);
-          streamSquads.delete(room);
-          lastAdTrigger.delete(room);
-          relayerSplitsCache.delete(room);
-          // Check for active poll and clear its timeout
-          cleanupPoll(room, true);
-          const redirect = getRandomStreamId();
-          socket.to(room).emit('stream-ended', { redirect });
+          deactivateStream(room);
+          socket.to(room).emit('stream-ended', { redirect: getRandomStreamId() });
        }
 
        socket.leave(room);
@@ -1305,16 +1289,8 @@ io.on('connection', (socket) => {
 
     if (activeStreams.has(streamId)) {
       const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
-
-      activeStreams.delete(streamId);
-      // ⚡ Performance Optimization: Clear broadcaster sessions for raiding stream
       broadcasterSessions.delete(streamId);
-      streamSquads.delete(streamId);
-      lastAdTrigger.delete(streamId);
-      relayerSplitsCache.delete(streamId);
-      cleanupPoll(streamId, true);
-
-      // 🌉 Bridge: Notify the target stream's chat about the incoming raid
+      deactivateStream(streamId);
       io.to(targetId).emit('chat-message', {
         id: Date.now(),
         user: 'System',
@@ -1328,31 +1304,10 @@ io.on('connection', (socket) => {
     }
   });
 
-  // --- Stream Metadata ---
   socket.on('update-stream-info', ({ streamId, title, tags }) => {
-    if (!streamId || socket.currentRoom !== streamId) return;
-
-    // 🛡️ SECURITY: Only authenticated hosts can update stream info
-    // Only host can update stream info
-    if (!socket.isAuthenticated || socket.username !== streamId) return;
-
-    // Basic Validation
-    const safeTitle = (typeof title === 'string') ? title.trim().substring(0, 100) : 'Beacon Stream';
-    const safeTags = (typeof tags === 'string') ? tags.trim().substring(0, 100) : '';
-
-    const existing = activeStreams.get(streamId) || {};
-    const streamInfo = {
-      ...existing,
-      title: safeTitle,
-      tags: safeTags,
-      streamer: socket.username
-    };
-
-    activeStreams.set(streamId, streamInfo);
-
-    // Broadcast update to all viewers in the room
-    io.to(streamId).emit('stream-info-updated', streamInfo);
-    console.log(`[StreamInfo] Updated for ${streamId}:`, streamInfo);
+    if (!streamId || socket.currentRoom !== streamId || !socket.isAuthenticated || socket.username !== streamId) return;
+    const user = getUserStmt.get(socket.username), existing = activeStreams.get(streamId) || {};
+    activateStream(streamId, { ...existing, title: (typeof title === 'string' ? title.trim().substring(0, 100) : 'Beacon Stream'), tags: (typeof tags === 'string' ? tags.trim().substring(0, 100) : ''), streamer: socket.username, avatar: user ? user.avatar_url : existing.avatar });
   });
 
   // ------------------
@@ -1398,27 +1353,12 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
-    console.log('Client disconnected:', socket.id);
     const streamId = socket.currentRoom;
-
     if (streamId) {
-      // ⚡ Performance Optimization: Remove from broadcaster sessions if disconnecting from own stream
-      if (socket.isAuthenticated && socket.username === streamId) {
-          updateBroadcasterSession(streamId, socket.id, false);
-      }
-
-      // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
-      // activeStreams logic: If host leaves, redirect viewers
+      if (socket.isAuthenticated && socket.username === streamId) updateBroadcasterSession(streamId, socket.id, false);
       if (socket.isAuthenticated && socket.username === streamId && activeStreams.has(streamId) && !isAnotherBroadcasterActive(streamId, socket.id)) {
-          activeStreams.delete(streamId);
-          streamSquads.delete(streamId);
-          lastAdTrigger.delete(streamId);
-          relayerSplitsCache.delete(streamId);
-
-          cleanupPoll(streamId, true);
-
-          const redirect = getRandomStreamId();
-          socket.to(streamId).emit('stream-ended', { redirect });
+          deactivateStream(streamId);
+          socket.to(streamId).emit('stream-ended', { redirect: getRandomStreamId() });
       }
 
       // Remove from Mesh Tracker
