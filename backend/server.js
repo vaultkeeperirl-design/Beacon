@@ -36,6 +36,8 @@ const activeStreams = new Map();
 const broadcasterSessions = new Map();
 // Track active polls per stream
 const activePolls = new Map();
+// Track likes per stream (Set of user identifiers)
+const streamLikes = new Map();
 // Track stream squads for revenue splits
 // Map<streamId, Array<{ username: string, split: number }>>
 const streamSquads = new Map();
@@ -313,10 +315,12 @@ app.get('/api/streams', (req, res) => {
     if (streams.length >= limit) break;
 
     const viewersCount = io.sockets.adapter.rooms.get(id)?.size || 0;
+    const likesCount = streamLikes.get(id)?.size || 0;
     streams.push({
       id,
       ...info,
-      viewers: viewersCount
+      viewers: viewersCount,
+      likes: likesCount
     });
   }
 
@@ -333,10 +337,12 @@ app.get('/api/streams/:streamId', (req, res) => {
   }
 
   const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
+  const likesCount = streamLikes.get(streamId)?.size || 0;
   res.json({
     id: streamId,
     ...info,
-    viewers: viewersCount
+    viewers: viewersCount,
+    likes: likesCount
   });
 });
 
@@ -980,6 +986,7 @@ io.on('connection', (socket) => {
        // activeStreams logic: If host leaves, redirect viewers
        if (socket.isAuthenticated && socket.username === prevRoom && activeStreams.has(prevRoom) && !isAnotherBroadcasterActive(prevRoom, socket.id)) {
           activeStreams.delete(prevRoom);
+          streamLikes.delete(prevRoom);
           streamSquads.delete(prevRoom);
           lastAdTrigger.delete(prevRoom);
           relayerSplitsCache.delete(prevRoom);
@@ -1055,6 +1062,7 @@ io.on('connection', (socket) => {
        // activeStreams logic: If host leaves, redirect viewers
        if (socket.isAuthenticated && socket.username === room && activeStreams.has(room) && !isAnotherBroadcasterActive(room, socket.id)) {
           activeStreams.delete(room);
+          streamLikes.delete(room);
           streamSquads.delete(room);
           lastAdTrigger.delete(room);
           relayerSplitsCache.delete(room);
@@ -1289,6 +1297,34 @@ io.on('connection', (socket) => {
     cleanupPoll(streamId, true);
   });
 
+  socket.on('like-stream', (streamId) => {
+    if (!streamId || socket.currentRoom !== streamId) return;
+
+    if (!streamLikes.has(streamId)) {
+      streamLikes.set(streamId, new Set());
+    }
+
+    const likes = streamLikes.get(streamId);
+    // 🌉 Bridge: Identify user by accountName/username if authenticated, else use socketId for guests.
+    // This matches the pattern used in stream metrics and poll voting for consistency.
+    const userId = socket.isAuthenticated ? socket.username : socket.id;
+
+    if (likes.has(userId)) {
+      likes.delete(userId);
+    } else {
+      likes.add(userId);
+    }
+
+    // Update metadata and broadcast
+    const info = activeStreams.get(streamId);
+    if (info) {
+      io.to(streamId).emit('stream-info-updated', {
+        ...info,
+        likes: likes.size
+      });
+    }
+  });
+
   socket.on('raid-stream', ({ streamId, targetId }) => {
     if (!streamId || socket.currentRoom !== streamId) return;
     // 🛡️ SECURITY: Only authenticated hosts can initiate raids
@@ -1307,6 +1343,7 @@ io.on('connection', (socket) => {
       const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
 
       activeStreams.delete(streamId);
+      streamLikes.delete(streamId);
       // ⚡ Performance Optimization: Clear broadcaster sessions for raiding stream
       broadcasterSessions.delete(streamId);
       streamSquads.delete(streamId);
@@ -1411,6 +1448,7 @@ io.on('connection', (socket) => {
       // activeStreams logic: If host leaves, redirect viewers
       if (socket.isAuthenticated && socket.username === streamId && activeStreams.has(streamId) && !isAnotherBroadcasterActive(streamId, socket.id)) {
           activeStreams.delete(streamId);
+          streamLikes.delete(streamId);
           streamSquads.delete(streamId);
           lastAdTrigger.delete(streamId);
           relayerSplitsCache.delete(streamId);
@@ -1468,6 +1506,7 @@ module.exports = {
   server,
   io,
   activeStreams,
+  streamLikes,
   streamSquads,
   broadcasterSessions,
   updateBroadcasterSession,
