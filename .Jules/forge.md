@@ -9,3 +9,9 @@
 **Learning:** Raid functionality in a streaming platform requires cross-room synchronization. Validating target stream existence in the `activeStreams` Map prevents "dead-end" raids. Calculating viewer counts via `io.sockets.adapter.rooms.get(streamId)?.size` allows for meaningful system announcements in the target stream's chat, enhancing the social connectivity of the platform.
 
 **Action:** Always validate target room state and notify the recipient when implementing features that move or redirect users between rooms or streams.
+
+## 2026-03-20 - Centralized Stream Lifecycle & O(1) Management
+
+**Learning:** Managing active stream state across multiple Maps and Arrays can lead to memory leaks and state desync if not centralized. Implementing a `deactivateStream` helper that encapsulates all cleanup logic (likes, squads, polls, metrics) ensures consistency. Additionally, using a "swap-and-pop" technique with a Map-Array-Index pattern (`activeStreamIds` + `streamIdToIndex`) enables O(1) performance for both random stream selection and removals, which is critical for scaling.
+
+**Action:** Always use `activateStream` and `deactivateStream` helpers to manage the stream lifecycle, and leverage the Map-Array-Index pattern for high-performance collection management in the backend.
