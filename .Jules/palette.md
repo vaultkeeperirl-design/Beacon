@@ -67,3 +67,7 @@
 ## 2026-04-01 - Keyboard Visibility for Hover-Based Controls
 **Learning:** UI elements that are only visible on hover (using `group-hover:opacity-100`) are inaccessible to keyboard users unless they also respond to focus. Without a focus-aware visibility trigger, keyboard users will tab into "invisible" interactive elements.
 **Action:** Always pair `group-hover:opacity-100` with `focus-within:opacity-100` on containers that hide interactive controls (like video players or overlay cards) to ensure they are visible when keyboard-focused.
+
+## 2026-04-05 - Password Toggle Accessibility and Testing
+**Learning:** When implementing password visibility toggles, using a descriptive `aria-label` (e.g., "Show password") on the toggle button is crucial. However, this can cause locator ambiguity in Playwright if using `get_by_label("Password")`.
+**Action:** Use specific role-based locators like `page.get_by_role('textbox', name='Password', exact=True)` in tests to isolate the input field from its associated toggle button.
