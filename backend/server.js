@@ -42,6 +42,9 @@ const streamSquads = new Map();
 // ⚡ Performance Optimization: Cache relayer splits to avoid O(N) mesh traversals on every tip/ad.
 // Map<streamId, { relayers: Array, totalRelayBandwidth: number, timestamp: number }>
 const relayerSplitsCache = new Map();
+// Track stream likes per stream
+// Map<streamId, Set<userId>>
+const streamLikes = new Map();
 
 /**
  * Updates the broadcasterSessions Map by adding or removing a socket ID for a given stream.
@@ -313,10 +316,12 @@ app.get('/api/streams', (req, res) => {
     if (streams.length >= limit) break;
 
     const viewersCount = io.sockets.adapter.rooms.get(id)?.size || 0;
+    const likesCount = streamLikes.get(id)?.size || 0;
     streams.push({
       id,
       ...info,
-      viewers: viewersCount
+      viewers: viewersCount,
+      likes: likesCount
     });
   }
 
@@ -333,10 +338,12 @@ app.get('/api/streams/:streamId', (req, res) => {
   }
 
   const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
+  const likesCount = streamLikes.get(streamId)?.size || 0;
   res.json({
     id: streamId,
     ...info,
-    viewers: viewersCount
+    viewers: viewersCount,
+    likes: likesCount
   });
 });
 
@@ -983,6 +990,7 @@ io.on('connection', (socket) => {
           streamSquads.delete(prevRoom);
           lastAdTrigger.delete(prevRoom);
           relayerSplitsCache.delete(prevRoom);
+          streamLikes.delete(prevRoom);
           // Check for active poll and clear its timeout
           cleanupPoll(prevRoom, true);
           const redirect = getRandomStreamId();
@@ -1039,6 +1047,15 @@ io.on('connection', (socket) => {
           const { voters: _v, timeoutId: _t, ...pollData } = poll;
           socket.emit('poll-update', pollData);
         }
+
+        // Send initial likes count and user's like status
+        const likes = streamLikes.get(streamId) || new Set();
+        const userId = socket.isAuthenticated ? socket.username : socket.id;
+        socket.emit('stream-likes-updated', {
+          streamId,
+          likeCount: likes.size,
+          isLiked: likes.has(userId)
+        });
     }
   });
 
@@ -1058,6 +1075,7 @@ io.on('connection', (socket) => {
           streamSquads.delete(room);
           lastAdTrigger.delete(room);
           relayerSplitsCache.delete(room);
+          streamLikes.delete(room);
           // Check for active poll and clear its timeout
           cleanupPoll(room, true);
           const redirect = getRandomStreamId();
@@ -1289,6 +1307,28 @@ io.on('connection', (socket) => {
     cleanupPoll(streamId, true);
   });
 
+  socket.on('like-stream', ({ streamId }) => {
+    if (!streamId || socket.currentRoom !== streamId) return;
+
+    if (!streamLikes.has(streamId)) {
+      streamLikes.set(streamId, new Set());
+    }
+
+    const likes = streamLikes.get(streamId);
+    const userId = socket.isAuthenticated ? socket.username : socket.id;
+
+    if (likes.has(userId)) {
+      likes.delete(userId);
+    } else {
+      likes.add(userId);
+    }
+
+    io.to(streamId).emit('stream-likes-updated', {
+      streamId,
+      likeCount: likes.size
+    });
+  });
+
   socket.on('raid-stream', ({ streamId, targetId }) => {
     if (!streamId || socket.currentRoom !== streamId) return;
     // 🛡️ SECURITY: Only authenticated hosts can initiate raids
@@ -1312,6 +1352,7 @@ io.on('connection', (socket) => {
       streamSquads.delete(streamId);
       lastAdTrigger.delete(streamId);
       relayerSplitsCache.delete(streamId);
+      streamLikes.delete(streamId);
       cleanupPoll(streamId, true);
 
       // 🌉 Bridge: Notify the target stream's chat about the incoming raid
@@ -1414,6 +1455,7 @@ io.on('connection', (socket) => {
           streamSquads.delete(streamId);
           lastAdTrigger.delete(streamId);
           relayerSplitsCache.delete(streamId);
+          streamLikes.delete(streamId);
 
           cleanupPoll(streamId, true);
 
@@ -1469,6 +1511,7 @@ module.exports = {
   io,
   activeStreams,
   streamSquads,
+  streamLikes,
   broadcasterSessions,
   updateBroadcasterSession,
   JWT_SECRET,
