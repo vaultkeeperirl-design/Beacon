@@ -19,6 +19,8 @@ export default function Watch() {
   const { username } = useP2PSettings();
   const [hasStarted, setHasStarted] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
+  const [isLiked, setIsLiked] = useState(false);
+  const [likeCount, setLikeCount] = useState(0);
   const [streamInfo, setStreamInfo] = useState({
     title: 'Building a P2P streaming app from scratch',
     tags: 'P2P, Decentralized, WebRTC, React, Coding, Open Source',
@@ -35,6 +37,9 @@ export default function Watch() {
 
     const handleStreamInfoUpdated = (info) => {
       setStreamInfo(info);
+      if (info.likes !== undefined) {
+        setLikeCount(info.likes);
+      }
     };
 
     socket.on('stream-info-updated', handleStreamInfoUpdated);
@@ -59,6 +64,9 @@ export default function Watch() {
   useEffect(() => {
     if (id) {
        setCurrentStreamId(id);
+       // Reset like state when switching streams
+       // eslint-disable-next-line react-hooks/set-state-in-effect
+       setIsLiked(false);
     }
     return () => {
        setCurrentStreamId(null);
@@ -85,6 +93,9 @@ export default function Watch() {
       axios.get(`${API_URL}/streams/${id}`)
         .then(res => {
           setStreamInfo(res.data);
+          if (res.data.likes !== undefined) {
+            setLikeCount(res.data.likes);
+          }
         })
         .catch(err => {
           console.error('Error fetching stream info:', err);
@@ -127,6 +138,17 @@ export default function Watch() {
     }
   };
 
+  const handleLike = () => {
+    if (!socket || !id) return;
+
+    // Optimistic Update
+    const newIsLiked = !isLiked;
+    setIsLiked(newIsLiked);
+    setLikeCount(prev => newIsLiked ? prev + 1 : Math.max(0, prev - 1));
+
+    socket.emit('like-stream', { streamId: id });
+  };
+
   return (
     <div className="flex flex-col lg:flex-row gap-6 h-[calc(100vh-64px)] overflow-hidden">
       <div className="flex-1 flex flex-col h-full overflow-y-auto lg:overflow-hidden pb-20 lg:pb-0 pr-0 lg:pr-80">
@@ -165,6 +187,11 @@ export default function Watch() {
                     LIVE
                  </span>
                  <span className="hidden md:inline">•</span>
+                 <span className="flex items-center gap-1 text-beacon-400 font-bold bg-beacon-400/10 px-2 py-0.5 rounded border border-beacon-400/20">
+                    <ThumbsUp className="w-3 h-3 fill-current" />
+                    {likeCount}
+                 </span>
+                 <span className="hidden md:inline">•</span>
                  <StreamHealthIndicator peers={peers} isViewer={true} hasStarted={hasStarted} remoteStream={remoteStream} />
                </div>
              </div>
@@ -183,11 +210,16 @@ export default function Watch() {
                   <span>{isFollowed ? 'Following' : 'Follow'}</span>
                 </button>
                 <button
-                  className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700"
-                  aria-label="Like stream"
-                  title="Like stream"
+                  onClick={handleLike}
+                  className={`p-2.5 rounded-lg transition-all border transform active:scale-95 ${
+                    isLiked
+                      ? 'bg-beacon-600/20 border-beacon-500 text-beacon-400 shadow-inner'
+                      : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white border-neutral-700'
+                  }`}
+                  aria-label={isLiked ? "Unlike stream" : "Like stream"}
+                  title={isLiked ? "Unlike stream" : "Like stream"}
                 >
-                  <ThumbsUp className="w-5 h-5" />
+                  <ThumbsUp className={`w-5 h-5 ${isLiked ? 'fill-current' : ''}`} />
                 </button>
                 <button
                   onClick={handleShare}
