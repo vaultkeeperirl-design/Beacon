@@ -1,6 +1,6 @@
 import { memo, useState, useEffect } from 'react';
 import { NavLink, Link } from 'react-router-dom';
-import { Home, Users, BarChart2, Compass, ShieldCheck, FileText, User } from 'lucide-react';
+import { Home, Users, BarChart2, Compass, ShieldCheck, FileText, User, ThumbsUp } from 'lucide-react';
 import P2PStats from './P2PStats';
 import axios from 'axios';
 import { API_URL } from '../config/api';
@@ -101,15 +101,23 @@ const Sidebar = memo(function Sidebar() {
                         <p className="text-sm font-medium text-neutral-300 truncate group-hover:text-white transition-colors">{channel.streamer}</p>
                         <p className="text-xs text-neutral-500 truncate">{channel.title}</p>
                       </div>
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-2">
                         <div
                           className="w-2 h-2 rounded-full bg-red-500 animate-pulse"
                           role="img"
                           aria-label="Live"
                         ></div>
-                        <span className="text-xs text-neutral-500">
-                          {channel.viewers >= 1000 ? (channel.viewers / 1000).toFixed(1) + 'k' : channel.viewers}
-                        </span>
+                        <div className="flex flex-col items-end gap-0.5">
+                          <span className="text-[10px] font-bold text-neutral-400 leading-none">
+                            {channel.viewers >= 1000 ? (channel.viewers / 1000).toFixed(1) + 'k' : channel.viewers}
+                          </span>
+                          {channel.likes > 0 && (
+                            <div className="flex items-center gap-0.5 text-beacon-500/80">
+                              <ThumbsUp className="w-2 h-2 fill-current" />
+                              <span className="text-[8px] font-bold">{channel.likes}</span>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </Link>
                   ))}

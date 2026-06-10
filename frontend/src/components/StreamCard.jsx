@@ -1,13 +1,13 @@
 import { memo, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Eye, User } from 'lucide-react';
+import { Eye, User, ThumbsUp } from 'lucide-react';
 
 // ⚡ Performance Optimization: StreamCard is a high-frequency component used in lists.
 // By processing tags and thumbnails internally with useMemo, we allow the parent
 // to pass raw data (like a comma-separated string for tags). This ensures that
 // React.memo can bail out on re-renders since it will receive the same string
 // reference instead of a new array created by .split() in the parent's render loop.
-const StreamCard = memo(function StreamCard({ id, title = 'Untitled Stream', streamer, viewers = 0, thumbnail, tags, avatar, isLive = true }) {
+const StreamCard = memo(function StreamCard({ id, title = 'Untitled Stream', streamer, viewers = 0, likes = 0, thumbnail, tags, avatar, isLive = true }) {
   const [isLoaded, setIsLoaded] = useState(false);
 
   // Memoize tag processing to avoid re-calculating on every render
@@ -45,9 +45,17 @@ const StreamCard = memo(function StreamCard({ id, title = 'Untitled Stream', str
             Live
           </div>
         )}
-        <div className="absolute bottom-2 left-2 bg-black/70 backdrop-blur-sm text-white text-xs px-2 py-0.5 rounded flex items-center gap-1">
-          <Eye className="w-3 h-3 text-beacon-400" />
-          <span>{(viewers || 0).toLocaleString()}</span>
+        <div className="absolute bottom-2 left-2 flex gap-1.5">
+          <div className="bg-black/70 backdrop-blur-sm text-white text-xs px-2 py-0.5 rounded flex items-center gap-1">
+            <Eye className="w-3 h-3 text-beacon-400" />
+            <span>{(viewers || 0).toLocaleString()}</span>
+          </div>
+          {likes > 0 && (
+            <div className="bg-black/70 backdrop-blur-sm text-beacon-400 text-xs px-2 py-0.5 rounded flex items-center gap-1">
+              <ThumbsUp className="w-3 h-3 fill-current" />
+              <span>{likes.toLocaleString()}</span>
+            </div>
+          )}
         </div>
       </Link>
 
