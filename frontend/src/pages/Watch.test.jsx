@@ -131,7 +131,10 @@ describe('Watch Page', () => {
       );
     });
 
-    expect(axios.get).toHaveBeenCalledWith(expect.stringContaining('/streams/test-stream'));
+    expect(axios.get).toHaveBeenCalledWith(
+      expect.stringContaining('/streams/test-stream'),
+      expect.objectContaining({ headers: expect.any(Object) })
+    );
     expect(screen.getByText('Test Stream Title')).toBeInTheDocument();
 
     const testTagLink = screen.getByRole('link', { name: /Search for tag: test/i });
