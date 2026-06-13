@@ -1,3 +1,6 @@
 ## 2025-05-14 - [Backend] O(1) Broadcaster Session Tracking
 **Learning:** Iterating over all room participants ($O(N)$) to check for authenticated broadcaster sessions (e.g., in `isAnotherBroadcasterActive`) can become a bottleneck as viewers increase. This is especially true for large streams where a host disconnect triggers an $O(N)$ loop that could block the event loop.
 **Action:** Use a dedicated `Map<streamId, Set<socketId>>` to track authenticated broadcaster sessions. This enables $O(1)$ lookup and state management for host sessions, supporting multi-tab/multi-session hosts efficiently while maintaining high performance regardless of viewer count.
+## 2025-05-14 - [Backend] O(1) Stream Management and Random Access
+**Learning:** Selecting a random element from a Map or iterating through it with an offset is O(N) in Node.js because Maps do not support direct index access. For features like getRandomStreamId or paginated GET /api/streams, this causes linear performance degradation as the number of active streams grows.
+**Action:** Implement the Map-Array-Index pattern (Sparse Set) by maintaining a parallel array of IDs. Use the "swap-with-last" technique during deletion to maintain O(1) removals while preserving O(1) random access and O(1) offset access for pagination.
