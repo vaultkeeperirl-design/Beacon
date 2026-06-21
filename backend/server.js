@@ -42,6 +42,25 @@ const streamSquads = new Map();
 // ⚡ Performance Optimization: Cache relayer splits to avoid O(N) mesh traversals on every tip/ad.
 // Map<streamId, { relayers: Array, totalRelayBandwidth: number, timestamp: number }>
 const relayerSplitsCache = new Map();
+// Track stream likes
+// Map<streamId, Set<username | socketId>>
+const streamLikes = new Map();
+
+/**
+ * Broadcasts updated stream information (viewers, likes, etc.) to all clients in a room.
+ * @param {string} streamId - The ID of the stream.
+ */
+const broadcastStreamInfo = (streamId) => {
+  const info = activeStreams.get(streamId) || {};
+  const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
+  const likesCount = streamLikes.get(streamId)?.size || 0;
+
+  io.to(streamId).emit('stream-info-updated', {
+    ...info,
+    viewers: viewersCount,
+    likes: likesCount
+  });
+};
 
 /**
  * Updates the broadcasterSessions Map by adding or removing a socket ID for a given stream.
@@ -313,10 +332,12 @@ app.get('/api/streams', (req, res) => {
     if (streams.length >= limit) break;
 
     const viewersCount = io.sockets.adapter.rooms.get(id)?.size || 0;
+    const likesCount = streamLikes.get(id)?.size || 0;
     streams.push({
       id,
       ...info,
-      viewers: viewersCount
+      viewers: viewersCount,
+      likes: likesCount
     });
   }
 
@@ -333,10 +354,12 @@ app.get('/api/streams/:streamId', (req, res) => {
   }
 
   const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
+  const likesCount = streamLikes.get(streamId)?.size || 0;
   res.json({
     id: streamId,
     ...info,
-    viewers: viewersCount
+    viewers: viewersCount,
+    likes: likesCount
   });
 });
 
@@ -480,7 +503,7 @@ app.patch('/api/users/profile', authenticateToken, (req, res) => {
     if (activeStreams.has(username)) {
       const info = activeStreams.get(username);
       info.avatar = updatedUser.avatar_url;
-      io.to(username).emit('stream-info-updated', info);
+      broadcastStreamInfo(username);
     }
 
     res.json({ success: true, user: updatedUser, message: 'Profile updated successfully' });
@@ -980,6 +1003,7 @@ io.on('connection', (socket) => {
        // activeStreams logic: If host leaves, redirect viewers
        if (socket.isAuthenticated && socket.username === prevRoom && activeStreams.has(prevRoom) && !isAnotherBroadcasterActive(prevRoom, socket.id)) {
           activeStreams.delete(prevRoom);
+          streamLikes.delete(prevRoom);
           streamSquads.delete(prevRoom);
           lastAdTrigger.delete(prevRoom);
           relayerSplitsCache.delete(prevRoom);
@@ -1055,6 +1079,7 @@ io.on('connection', (socket) => {
        // activeStreams logic: If host leaves, redirect viewers
        if (socket.isAuthenticated && socket.username === room && activeStreams.has(room) && !isAnotherBroadcasterActive(room, socket.id)) {
           activeStreams.delete(room);
+          streamLikes.delete(room);
           streamSquads.delete(room);
           lastAdTrigger.delete(room);
           relayerSplitsCache.delete(room);
@@ -1075,6 +1100,25 @@ io.on('connection', (socket) => {
        socket.currentRoom = null;
        console.log(`Socket ${socket.id} left stream ${room}`);
     }
+  });
+
+  socket.on('like-stream', ({ streamId }) => {
+    if (!streamId || socket.currentRoom !== streamId) return;
+
+    if (!streamLikes.has(streamId)) {
+      streamLikes.set(streamId, new Set());
+    }
+
+    const likes = streamLikes.get(streamId);
+    const userId = socket.username || socket.id;
+
+    if (likes.has(userId)) {
+      likes.delete(userId);
+    } else {
+      likes.add(userId);
+    }
+
+    broadcastStreamInfo(streamId);
   });
 
   socket.on('chat-message', ({ streamId, user, text, color }) => {
@@ -1307,6 +1351,7 @@ io.on('connection', (socket) => {
       const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
 
       activeStreams.delete(streamId);
+      streamLikes.delete(streamId);
       // ⚡ Performance Optimization: Clear broadcaster sessions for raiding stream
       broadcasterSessions.delete(streamId);
       streamSquads.delete(streamId);
@@ -1351,7 +1396,7 @@ io.on('connection', (socket) => {
     activeStreams.set(streamId, streamInfo);
 
     // Broadcast update to all viewers in the room
-    io.to(streamId).emit('stream-info-updated', streamInfo);
+    broadcastStreamInfo(streamId);
     console.log(`[StreamInfo] Updated for ${streamId}:`, streamInfo);
   });
 
@@ -1411,6 +1456,7 @@ io.on('connection', (socket) => {
       // activeStreams logic: If host leaves, redirect viewers
       if (socket.isAuthenticated && socket.username === streamId && activeStreams.has(streamId) && !isAnotherBroadcasterActive(streamId, socket.id)) {
           activeStreams.delete(streamId);
+          streamLikes.delete(streamId);
           streamSquads.delete(streamId);
           lastAdTrigger.delete(streamId);
           relayerSplitsCache.delete(streamId);
@@ -1471,6 +1517,7 @@ module.exports = {
   streamSquads,
   broadcasterSessions,
   updateBroadcasterSession,
+  broadcastStreamInfo,
   JWT_SECRET,
   isAnotherBroadcasterActive
 };
