@@ -67,3 +67,7 @@
 ## 2026-04-01 - Keyboard Visibility for Hover-Based Controls
 **Learning:** UI elements that are only visible on hover (using `group-hover:opacity-100`) are inaccessible to keyboard users unless they also respond to focus. Without a focus-aware visibility trigger, keyboard users will tab into "invisible" interactive elements.
 **Action:** Always pair `group-hover:opacity-100` with `focus-within:opacity-100` on containers that hide interactive controls (like video players or overlay cards) to ensure they are visible when keyboard-focused.
+
+## 2025-05-14 - Reusable Password Visibility Toggle Pattern
+**Learning:** Implementing a password visibility toggle improves UX by reducing input errors. A consistent pattern includes a state-controlled input type ('password' vs 'text'), 'Eye' and 'EyeOff' icons from 'lucide-react', and proper right-padding (e.g., 'pr-12') on the input field to prevent text overlap with the toggle button.
+**Action:** Use the 'absolute inset-y-0 right-0 pr-3' positioning for the toggle button and ensure it has 'type="button"' to avoid accidental form submissions.
