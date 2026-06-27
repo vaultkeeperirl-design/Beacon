@@ -31,9 +31,50 @@ const io = new Server(server, {
 // Track active streams (where host is present)
 // Map<streamId, { title: string, tags: string, streamer: string }>
 const activeStreams = new Map();
+// ⚡ Performance Optimization: Map-Array-Index pattern for O(1) random access and O(limit) pagination.
+// Array of all active stream IDs for O(1) random selection.
+const activeStreamIds = [];
+// Map<streamId, index_in_activeStreamIds> for O(1) lookups during removals.
+const streamIdToIndex = new Map();
+
 // ⚡ Performance Optimization: Track authenticated broadcaster socket IDs per stream for O(1) lookup.
 // Map<streamId, Set<socketId>>
 const broadcasterSessions = new Map();
+
+/**
+ * Activates a stream and updates the optimized data structures.
+ * @param {string} streamId - The ID of the stream to activate.
+ * @param {object} streamInfo - Metadata for the stream.
+ */
+const activateStream = (streamId, streamInfo) => {
+  if (!activeStreams.has(streamId)) {
+    streamIdToIndex.set(streamId, activeStreamIds.length);
+    activeStreamIds.push(streamId);
+  }
+  activeStreams.set(streamId, streamInfo);
+};
+
+/**
+ * Deactivates a stream and updates the optimized data structures using the swap-with-last technique.
+ * This ensures O(1) removal performance.
+ * @param {string} streamId - The ID of the stream to deactivate.
+ */
+const deactivateStream = (streamId) => {
+  if (!activeStreams.has(streamId)) return;
+
+  const index = streamIdToIndex.get(streamId);
+  const lastId = activeStreamIds[activeStreamIds.length - 1];
+
+  // Swap with last element if not already last
+  if (index !== activeStreamIds.length - 1) {
+    activeStreamIds[index] = lastId;
+    streamIdToIndex.set(lastId, index);
+  }
+
+  activeStreamIds.pop();
+  streamIdToIndex.delete(streamId);
+  activeStreams.delete(streamId);
+};
 // Track active polls per stream
 const activePolls = new Map();
 // Track stream squads for revenue splits
@@ -119,22 +160,15 @@ const cleanupPoll = (streamId, notifyViewers = false) => {
 };
 
 /**
- * Selects a random stream ID from active streams without creating an intermediate array.
- * ⚡ Performance Optimization: This reduces GC pressure and memory usage to O(1) by avoiding
- * Array.from(). While it maintains O(N) time complexity for the traversal, it is
- * significantly more efficient for the Node.js heap in high-concurrency environments.
+ * Selects a random stream ID from active streams in O(1) time.
+ * ⚡ Performance Optimization: Uses activeStreamIds array for direct access.
  * @returns {string|null} A random stream ID, or null if no streams are active.
  */
 const getRandomStreamId = () => {
-  const size = activeStreams.size;
+  const size = activeStreamIds.length;
   if (size === 0) return null;
   const randomIndex = Math.floor(Math.random() * size);
-  let i = 0;
-  for (const id of activeStreams.keys()) {
-    if (i === randomIndex) return id;
-    i++;
-  }
-  return null;
+  return activeStreamIds[randomIndex];
 };
 
 /**
@@ -298,27 +332,20 @@ app.get('/api/streams', (req, res) => {
   const limit = parseInt(req.query.limit) || 100;
   const offset = parseInt(req.query.offset) || 0;
 
-  const streams = [];
-  let skipped = 0;
+  // ⚡ Performance Optimization: O(limit) pagination using slice().
+  // Array.slice() provides O(limit) performance for creating the subset of IDs.
+  // This avoids the O(offset) traversal required by iterators.
+  const streamIdsToFetch = activeStreamIds.slice(offset, offset + limit);
 
-  // ⚡ Performance Optimization: Iterator-based pagination
-  // Using Array.from(activeStreams.entries()) creates a full intermediate array (O(N)),
-  // which causes memory pressure and CPU spikes as the number of streams grows.
-  // This for...of loop iterates only up to (offset + limit), achieving O(offset + limit).
-  for (const [id, info] of activeStreams) {
-    if (skipped < offset) {
-      skipped++;
-      continue;
-    }
-    if (streams.length >= limit) break;
-
+  const streams = streamIdsToFetch.map(id => {
+    const info = activeStreams.get(id);
     const viewersCount = io.sockets.adapter.rooms.get(id)?.size || 0;
-    streams.push({
+    return {
       id,
       ...info,
       viewers: viewersCount
-    });
-  }
+    };
+  });
 
   res.json(streams);
 });
@@ -480,6 +507,8 @@ app.patch('/api/users/profile', authenticateToken, (req, res) => {
     if (activeStreams.has(username)) {
       const info = activeStreams.get(username);
       info.avatar = updatedUser.avatar_url;
+      // ⚡ Performance Optimization: Using activateStream to maintain O(1) structures.
+      activateStream(username, info);
       io.to(username).emit('stream-info-updated', info);
     }
 
@@ -979,7 +1008,8 @@ io.on('connection', (socket) => {
        // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
        // activeStreams logic: If host leaves, redirect viewers
        if (socket.isAuthenticated && socket.username === prevRoom && activeStreams.has(prevRoom) && !isAnotherBroadcasterActive(prevRoom, socket.id)) {
-          activeStreams.delete(prevRoom);
+          // ⚡ Performance Optimization: Using deactivateStream for O(1) removal.
+          deactivateStream(prevRoom);
           streamSquads.delete(prevRoom);
           lastAdTrigger.delete(prevRoom);
           relayerSplitsCache.delete(prevRoom);
@@ -1017,7 +1047,8 @@ io.on('connection', (socket) => {
 
           if (!activeStreams.has(streamId)) {
             const user = getUserStmt.get(socket.username);
-            activeStreams.set(streamId, {
+            // ⚡ Performance Optimization: Using activateStream for O(1) management.
+            activateStream(streamId, {
               title: 'Welcome to my stream!',
               tags: 'Beacon, P2P, Streaming',
               streamer: socket.username,
@@ -1054,7 +1085,8 @@ io.on('connection', (socket) => {
        // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
        // activeStreams logic: If host leaves, redirect viewers
        if (socket.isAuthenticated && socket.username === room && activeStreams.has(room) && !isAnotherBroadcasterActive(room, socket.id)) {
-          activeStreams.delete(room);
+          // ⚡ Performance Optimization: Using deactivateStream for O(1) removal.
+          deactivateStream(room);
           streamSquads.delete(room);
           lastAdTrigger.delete(room);
           relayerSplitsCache.delete(room);
@@ -1306,7 +1338,8 @@ io.on('connection', (socket) => {
     if (activeStreams.has(streamId)) {
       const viewersCount = io.sockets.adapter.rooms.get(streamId)?.size || 0;
 
-      activeStreams.delete(streamId);
+      // ⚡ Performance Optimization: Using deactivateStream for O(1) removal.
+      deactivateStream(streamId);
       // ⚡ Performance Optimization: Clear broadcaster sessions for raiding stream
       broadcasterSessions.delete(streamId);
       streamSquads.delete(streamId);
@@ -1348,7 +1381,8 @@ io.on('connection', (socket) => {
       streamer: socket.username
     };
 
-    activeStreams.set(streamId, streamInfo);
+    // ⚡ Performance Optimization: Using activateStream for O(1) management.
+    activateStream(streamId, streamInfo);
 
     // Broadcast update to all viewers in the room
     io.to(streamId).emit('stream-info-updated', streamInfo);
@@ -1410,7 +1444,8 @@ io.on('connection', (socket) => {
       // 🛡️ SECURITY: Only end stream if this is the LAST authenticated broadcaster session
       // activeStreams logic: If host leaves, redirect viewers
       if (socket.isAuthenticated && socket.username === streamId && activeStreams.has(streamId) && !isAnotherBroadcasterActive(streamId, socket.id)) {
-          activeStreams.delete(streamId);
+          // ⚡ Performance Optimization: Using deactivateStream for O(1) removal.
+          deactivateStream(streamId);
           streamSquads.delete(streamId);
           lastAdTrigger.delete(streamId);
           relayerSplitsCache.delete(streamId);
@@ -1468,6 +1503,11 @@ module.exports = {
   server,
   io,
   activeStreams,
+  activeStreamIds,
+  streamIdToIndex,
+  activateStream,
+  deactivateStream,
+  getRandomStreamId,
   streamSquads,
   broadcasterSessions,
   updateBroadcasterSession,
