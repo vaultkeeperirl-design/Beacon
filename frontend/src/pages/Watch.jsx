@@ -212,6 +212,11 @@ export default function Watch() {
                  <img src="/icon.png" alt="Beacon" className="w-48 h-48 object-contain" />
               </div>
               <h3 className="font-poppins font-semibold text-white mb-3 text-lg relative z-10">About this stream</h3>
+              {streamInfo.notification ? (
+                <p className="text-neutral-200 text-sm leading-relaxed relative z-10 max-w-3xl mb-4 p-4 bg-white/5 rounded-lg border border-white/10 italic">
+                  "{streamInfo.notification}"
+                </p>
+              ) : null}
               <p className="text-neutral-300 text-sm leading-relaxed relative z-10 max-w-3xl">
                  Welcome to the future of streaming! This stream is powered by the Beacon P2P Mesh Network.
                  By watching, you are actively participating in the distribution of this stream to other viewers in your region.
