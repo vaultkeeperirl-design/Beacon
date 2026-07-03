@@ -67,3 +67,7 @@
 ## 2026-04-01 - Keyboard Visibility for Hover-Based Controls
 **Learning:** UI elements that are only visible on hover (using `group-hover:opacity-100`) are inaccessible to keyboard users unless they also respond to focus. Without a focus-aware visibility trigger, keyboard users will tab into "invisible" interactive elements.
 **Action:** Always pair `group-hover:opacity-100` with `focus-within:opacity-100` on containers that hide interactive controls (like video players or overlay cards) to ensure they are visible when keyboard-focused.
+
+## 2026-04-02 - Password Visibility Toggles and Scope
+**Learning:** For password inputs, a visibility toggle is a high-value micro-UX improvement that helps users avoid errors without compromising security. To stay within the atomic change constraint (50 lines), such improvements should be applied to one core form (e.g., Login) at a time.
+**Action:** Always include a password visibility toggle in authentication forms, using `type="button"` for the toggle to avoid accidental submissions, and ensure the input has enough right padding (e.g., `pr-12`) to prevent text overlap with the icon.
