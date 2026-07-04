@@ -67,3 +67,11 @@
 ## 2026-04-01 - Keyboard Visibility for Hover-Based Controls
 **Learning:** UI elements that are only visible on hover (using `group-hover:opacity-100`) are inaccessible to keyboard users unless they also respond to focus. Without a focus-aware visibility trigger, keyboard users will tab into "invisible" interactive elements.
 **Action:** Always pair `group-hover:opacity-100` with `focus-within:opacity-100` on containers that hide interactive controls (like video players or overlay cards) to ensure they are visible when keyboard-focused.
+
+## 2026-04-05 - Focus States for Interactive Toggles
+**Learning:** Removing default browser outlines with `outline-none` on interactive elements (like password visibility toggles) makes them inaccessible to keyboard users unless a distinct alternative visual focus indicator (e.g., `focus:text-beacon-500`) is provided.
+**Action:** Always ensure every interactive element has a visible focus state, especially when overriding default browser behavior.
+
+## 2026-04-06 - Input Padding for Icon Overlays
+**Learning:** When adding interactive icons inside input fields (like password toggles), it is essential to add sufficient horizontal padding (e.g., `pr-12`) to the input to prevent user-typed text from overlapping with the icon.
+**Action:** Always pair absolute-positioned input icons with corresponding padding on the parent input element.
