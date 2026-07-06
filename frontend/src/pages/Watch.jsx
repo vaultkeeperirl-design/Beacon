@@ -19,6 +19,7 @@ export default function Watch() {
   const { username } = useP2PSettings();
   const [hasStarted, setHasStarted] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
+  const [isLiked, setIsLiked] = useState(false);
   const [streamInfo, setStreamInfo] = useState({
     title: 'Building a P2P streaming app from scratch',
     tags: 'P2P, Decentralized, WebRTC, React, Coding, Open Source',
@@ -173,7 +174,7 @@ export default function Watch() {
                 <TipButton streamId={id} />
                 <button
                   onClick={handleFollowToggle}
-                  className={`flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-2.5 text-white rounded-lg font-bold transition-all shadow-lg transform hover:-translate-y-0.5 ${
+                  className={`flex-1 md:flex-none flex items-center justify-center gap-2 px-6 py-2.5 text-white rounded-lg font-bold transition-all shadow-lg transform hover:-translate-y-0.5 active:scale-95 focus-visible:ring-2 focus-visible:ring-beacon-500 outline-none ${
                     isFollowed
                       ? 'bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 shadow-none'
                       : 'bg-beacon-600 hover:bg-beacon-500 shadow-beacon-600/20'
@@ -183,22 +184,26 @@ export default function Watch() {
                   <span>{isFollowed ? 'Following' : 'Follow'}</span>
                 </button>
                 <button
-                  className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700"
-                  aria-label="Like stream"
-                  title="Like stream"
+                  onClick={() => setIsLiked(!isLiked)}
+                  className={`p-2.5 bg-neutral-800 hover:bg-neutral-700 rounded-lg transition-all border border-neutral-700 active:scale-95 focus-visible:ring-2 focus-visible:ring-beacon-500 outline-none ${
+                    isLiked ? 'text-beacon-500 border-beacon-500/50' : 'text-neutral-400 hover:text-white'
+                  }`}
+                  aria-label={isLiked ? "Unlike stream" : "Like stream"}
+                  title={isLiked ? "Unlike stream" : "Like stream"}
+                  aria-pressed={isLiked}
                 >
-                  <ThumbsUp className="w-5 h-5" />
+                  <ThumbsUp className={`w-5 h-5 ${isLiked ? 'fill-current' : ''}`} />
                 </button>
                 <button
                   onClick={handleShare}
-                  className={`p-2.5 bg-neutral-800 hover:bg-neutral-700 rounded-lg transition-all border border-neutral-700 ${isCopied ? 'text-beacon-500 border-beacon-500/50' : 'text-neutral-400 hover:text-white'}`}
+                  className={`p-2.5 bg-neutral-800 hover:bg-neutral-700 rounded-lg transition-all border border-neutral-700 active:scale-95 focus-visible:ring-2 focus-visible:ring-beacon-500 outline-none ${isCopied ? 'text-beacon-500 border-beacon-500/50' : 'text-neutral-400 hover:text-white'}`}
                   aria-label={isCopied ? "Copied!" : "Share stream"}
                   title={isCopied ? "Copied!" : "Share stream"}
                 >
                   {isCopied ? <Check className="w-5 h-5" /> : <Share2 className="w-5 h-5" />}
                 </button>
                 <button
-                  className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-colors border border-neutral-700"
+                  className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-lg transition-all border border-neutral-700 active:scale-95 focus-visible:ring-2 focus-visible:ring-beacon-500 outline-none"
                   aria-label="More options"
                   title="More options"
                 >
