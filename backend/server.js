@@ -1329,7 +1329,7 @@ io.on('connection', (socket) => {
   });
 
   // --- Stream Metadata ---
-  socket.on('update-stream-info', ({ streamId, title, tags }) => {
+  socket.on('update-stream-info', ({ streamId, title, tags, notification }) => {
     if (!streamId || socket.currentRoom !== streamId) return;
 
     // 🛡️ SECURITY: Only authenticated hosts can update stream info
@@ -1339,12 +1339,14 @@ io.on('connection', (socket) => {
     // Basic Validation
     const safeTitle = (typeof title === 'string') ? title.trim().substring(0, 100) : 'Beacon Stream';
     const safeTags = (typeof tags === 'string') ? tags.trim().substring(0, 100) : '';
+    const safeNotification = (typeof notification === 'string') ? notification.trim().substring(0, 500) : '';
 
     const existing = activeStreams.get(streamId) || {};
     const streamInfo = {
       ...existing,
       title: safeTitle,
       tags: safeTags,
+      notification: safeNotification,
       streamer: socket.username
     };
 
