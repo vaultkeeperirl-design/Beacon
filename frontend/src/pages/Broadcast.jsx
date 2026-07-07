@@ -52,11 +52,13 @@ export default function Broadcast() {
       setCurrentStreamId(username);
       if (socket) {
         socket.emit('join-stream', { streamId: username, username: username });
-        // Send initial stream info
+        // ⚡ Performance Optimization: Send initial stream info only once on Go Live
+        // to avoid redundant emissions during typing.
         socket.emit('update-stream-info', {
           streamId: username,
           title,
-          tags
+          tags,
+          notification
         });
       }
     } else {
@@ -68,7 +70,10 @@ export default function Broadcast() {
     return () => {
       setCurrentStreamId(null);
     };
-  }, [isLive, username, setCurrentStreamId, socket, title, tags]);
+    // ⚡ Performance Optimization: Omit title, tags, and notification from dependencies
+    // to prevent redundant socket emissions on every keystroke while live.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLive, username, setCurrentStreamId, socket]);
 
   useEffect(() => {
     async function startCamera() {
@@ -168,7 +173,8 @@ export default function Broadcast() {
       socket.emit('update-stream-info', {
         streamId: username,
         title,
-        tags
+        tags,
+        notification
       });
       // We assume success for the UI feedback, as socket events are fire-and-forget here
       // but in a real app we might wait for an ack.

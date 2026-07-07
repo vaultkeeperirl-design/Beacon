@@ -22,6 +22,7 @@ export default function Watch() {
   const [streamInfo, setStreamInfo] = useState({
     title: 'Building a P2P streaming app from scratch',
     tags: 'P2P, Decentralized, WebRTC, React, Coding, Open Source',
+    notification: '',
     streamer: id
   });
   const navigate = useNavigate();
@@ -212,8 +213,10 @@ export default function Watch() {
                  <img src="/icon.png" alt="Beacon" className="w-48 h-48 object-contain" />
               </div>
               <h3 className="font-poppins font-semibold text-white mb-3 text-lg relative z-10">About this stream</h3>
-              <p className="text-neutral-300 text-sm leading-relaxed relative z-10 max-w-3xl">
-                 Welcome to the future of streaming! This stream is powered by the Beacon P2P Mesh Network.
+              <p className="text-neutral-300 text-sm leading-relaxed relative z-10 max-w-3xl mb-4">
+                 {streamInfo.notification || "Welcome to the future of streaming! This stream is powered by the Beacon P2P Mesh Network."}
+              </p>
+              <p className="text-neutral-400 text-xs leading-relaxed relative z-10 max-w-3xl italic">
                  By watching, you are actively participating in the distribution of this stream to other viewers in your region.
                  The longer you watch and the better your connection, the more <span className="text-beacon-400 font-mono">Credits</span> you earn.
                  Check your real-time contribution stats in the bottom right corner!
